@@ -41,7 +41,7 @@ export function drawWorld(ctx: CanvasRenderingContext2D, previous: Frame | null,
         circle(ctx, at, pelletRadius * scale, hue(pellet.hue, 70, 62));
     }
 
-    const gophers = [...current.gophers].sort((a, b) => a.r - b.r);
+    const gophers = [...current.gophers].sort((a, b) => Number(a.self) - Number(b.self) || a.r - b.r);
     for (const gopher of gophers) {
         const last = before.get(gopher.id) ?? gopher;
         const x = lerp(last.x, gopher.x, progress);
