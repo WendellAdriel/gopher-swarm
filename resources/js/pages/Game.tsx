@@ -5,9 +5,15 @@ import type { Frame, Stats } from '../game/protocol';
 import { drawWorld, pixelRatio, prepareScene, type Scene, type World } from '../game/render';
 import { drawScoreCard, massFromRadius, type Score } from '../game/scorecard';
 
+interface FameEntry {
+    name: string;
+    mass: number;
+}
+
 interface Props {
     socketPath: string;
     world: World;
+    hallOfFame: FameEntry[];
 }
 
 type Phase =
@@ -18,7 +24,7 @@ type Phase =
 
 const nameKey = 'gopher-swarm:name';
 
-export default function Game({ socketPath, world }: Props) {
+export default function Game({ socketPath, world, hallOfFame }: Props) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const client = useRef<GameClient | null>(null);
     const latest = useRef<Frame | null>(null);
@@ -167,7 +173,9 @@ export default function Game({ socketPath, world }: Props) {
         <div className="fixed inset-0 overflow-hidden bg-[#0b1020] font-sans text-slate-100 select-none">
             {playing && <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" />}
 
-            {!playing && <JoinScreen name={name} onName={setName} onJoin={join} stats={stats} />}
+            {!playing && (
+                <JoinScreen name={name} onName={setName} onJoin={join} stats={stats} hallOfFame={hallOfFame} />
+            )}
 
             {playing && <Meter stats={stats} />}
             {playing && <Leaderboard stats={stats} />}
@@ -211,14 +219,16 @@ function JoinScreen({
     onName,
     onJoin,
     stats,
+    hallOfFame,
 }: {
     name: string;
     onName: (name: string) => void;
     onJoin: (event: FormEvent) => void;
     stats: Stats | null;
+    hallOfFame: FameEntry[];
 }) {
     return (
-        <main className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,#13203f,#0b1020_70%)] px-6">
+        <main className="absolute inset-0 flex flex-col items-center justify-center-safe gap-8 overflow-y-auto bg-[radial-gradient(circle_at_center,#13203f,#0b1020_70%)] px-6 py-10">
             <form onSubmit={onJoin} className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
                 <div className="flex flex-col gap-2">
                     <h1 className="font-serif text-5xl text-white">Gopher Swarm</h1>
@@ -246,7 +256,36 @@ function JoinScreen({
                         : 'Move with your mouse or finger. Eat pellets and smaller gophers.'}
                 </p>
             </form>
+            <HallOfFame scores={hallOfFame} />
         </main>
+    );
+}
+
+/** The all-time best scores, shown in the lobby so players have something to beat. */
+function HallOfFame({ scores }: { scores: FameEntry[] }) {
+    return (
+        <section aria-labelledby="hall-of-fame" className="w-full max-w-sm text-sm">
+            <h2
+                id="hall-of-fame"
+                className="mb-2 text-center text-xs font-semibold tracking-wide text-[#00ADD8] uppercase"
+            >
+                Hall of fame
+            </h2>
+            {scores.length === 0 ? (
+                <p className="text-center text-slate-500">No scores yet. Pick a name and be the first.</p>
+            ) : (
+                <ol className="flex flex-col gap-1 rounded-xl border border-slate-700/60 bg-slate-950/60 p-4">
+                    {scores.map((score, index) => (
+                        <li key={score.name} className="flex justify-between gap-3">
+                            <span className="truncate text-slate-300">
+                                {index + 1}. {score.name}
+                            </span>
+                            <span className="font-mono text-slate-100">{score.mass}</span>
+                        </li>
+                    ))}
+                </ol>
+            )}
+        </section>
     );
 }
 
