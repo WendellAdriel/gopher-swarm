@@ -10,7 +10,8 @@ Eat pellets and smaller gophers, avoid the bigger ones, and press **Release the 
 
 ## How it works
 
-- **One world, in memory.** The `arena` package holds every gopher and pellet behind one `sync.RWMutex`. There's no database.
+- **One world, in memory.** The `arena` package holds every gopher and pellet behind one `sync.RWMutex`. The database holds only the lobby's hall of fame.
+- **A hall of fame that stays asleep.** The server records each player's best mass per life. The top 10 live in memory, one per name, and only a score that makes the board is written to Postgres. On Laravel Cloud that's a Serverless Postgres that scales to zero, so the database is idle almost all the time.
 - **A server tick is the game loop.** A Laravel `Tick` named `arena-step` runs 20 times a second inside the web server process. It moves every gopher, resolves who ate whom, and wakes the players. A second tick, `arena-meter`, measures the process once a second.
 - **A goroutine per gopher.**
   - Every bot runs its own goroutine. A few times a second it looks around under a read lock and decides to flee, hunt, graze or wander.
@@ -81,6 +82,14 @@ npm run build
 
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o app .
 ```
+
+The hall of fame uses a Neon Serverless Postgres (0.25 compute units, sleeping after 5 minutes idle) attached to the environment, which gives the app its `DATABASE_URL`. Each deploy runs the migrations first:
+
+```shell
+./app migrate --force
+```
+
+Without `DATABASE_URL`, as in a local run, the hall of fame lives in memory only.
 
 ## License
 

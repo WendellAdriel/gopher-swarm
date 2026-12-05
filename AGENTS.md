@@ -1,16 +1,18 @@
 # Gopher Swarm
 
-A Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend. It has no database: the game world lives in memory on one server process.
+A Laravel for Go application with an Inertia + React + TypeScript + Tailwind frontend. The game world lives in memory on one server process. Postgres stores only the all-time hall of fame shown in the lobby.
 
 ## Project Layout
 
 - `bootstrap/app.go`: application options (`bootstrap.Options()`), routes, middleware, ticks, and services.
 - `routes/`: route definitions (`web.go`, `api.go`).
 - `arena/`: the game world: the step a tick runs, players, bots, and the spatial grid.
+- `leaderboard/`: the hall of fame, kept in memory and saved to the `scores` table when a score makes the top 10.
+- `database/migrations/`: migrations, listed in `migrations.All` (`laravel make:migration` adds new ones).
 - `handlers/`: request handler packages organized by resource.
 - `services/`: application services built in `services.New` and accessed via `services.From(ctx)`.
 - `resources/js/pages/`: Inertia React page components.
-- `tests/feature/`: feature tests using `tests.New(t)`, or `tests.Server(t)` when a test needs a real listener, such as a WebSocket client.
+- `tests/feature/`: feature tests using `tests.New(t)`, which gives each test an in-memory SQLite database built by the migrations, or `tests.Server(t)` when a test needs a real listener, such as a WebSocket client.
 
 ## Commands
 
