@@ -48,6 +48,8 @@ type Config struct {
 	MaxSwarm int
 	// MaxPlayers caps the human players connected at once.
 	MaxPlayers int
+	// MaxPerAddress caps the sockets one IP address may hold at once.
+	MaxPerAddress int
 }
 
 // Arena is the shared world. A tick calls Step to move it forward, and
@@ -66,9 +68,16 @@ type Arena struct {
 	bots       int
 	swarm      int
 
-	nextID atomic.Uint32
-	humans atomic.Int32
-	meter  meter
+	nextID  atomic.Uint32
+	humans  atomic.Int32
+	meter   meter
+	sockets sockets
+}
+
+// sockets counts the open sockets of each IP address.
+type sockets struct {
+	mu        sync.Mutex
+	byAddress map[string]int
 }
 
 type pellet struct {
@@ -83,6 +92,7 @@ func New(config Config) *Arena {
 		started: time.Now(),
 		players: make(map[uint32]*Player),
 		pellets: make([]pellet, pellets),
+		sockets: sockets{byAddress: make(map[string]int)},
 	}
 	a.meter.measuredAt, a.meter.cpuTime = a.started, processCPUTime()
 

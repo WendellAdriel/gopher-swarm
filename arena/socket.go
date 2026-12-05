@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -26,6 +27,28 @@ type message struct {
 	Name     string  `json:"name"`
 	Angle    float64 `json:"angle"`
 	Throttle float64 `json:"throttle"`
+}
+
+// Admit reserves one of address's sockets, so one visitor can't fill the
+// arena alone. It reports false when the address already holds its share;
+// otherwise call release once the socket closes.
+func (a *Arena) Admit(address string) (release func(), ok bool) {
+	a.sockets.mu.Lock()
+	defer a.sockets.mu.Unlock()
+
+	if a.sockets.byAddress[address] >= a.config.MaxPerAddress {
+		return nil, false
+	}
+	a.sockets.byAddress[address]++
+
+	return sync.OnceFunc(func() {
+		a.sockets.mu.Lock()
+		defer a.sockets.mu.Unlock()
+
+		if a.sockets.byAddress[address]--; a.sockets.byAddress[address] == 0 {
+			delete(a.sockets.byAddress, address)
+		}
+	}), true
 }
 
 // Serve plays one browser's game over conn until it disconnects. The calling

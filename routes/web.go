@@ -13,7 +13,7 @@ import (
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", game.Show)
-	route.Handle("GET /ws", http.HandlerFunc(gamesocket.Show))
+	route.Get("/ws", gamesocket.Show)
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
