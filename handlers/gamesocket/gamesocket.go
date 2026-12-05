@@ -1,6 +1,7 @@
 package gamesocket
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/coder/websocket"
@@ -25,6 +26,7 @@ func Show(r *web.Request) *web.Response {
 		// is accepted and then told why on close.
 		release, ok := arena.Admit(r.IP())
 		if !ok {
+			slog.WarnContext(r, "Socket refused: the address holds too many games.", "ip", r.IP())
 			_ = conn.Close(websocket.StatusTryAgainLater, "Too many games are open from your network. Close one and try again.")
 
 			return
