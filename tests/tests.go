@@ -23,6 +23,7 @@ var env = map[string]string{
 	"OTEL_SDK_DISABLED": "true",
 	"QUEUE_CONNECTION":  "sync",
 	"SESSION_DRIVER":    "memory",
+	"SWARM_BOTS":        "0",
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
@@ -33,10 +34,11 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 
 // Server runs the application on a real listener, for clients such as
 // WebSockets that need a connection the test client can't provide.
-func Server(t testing.TB) (*httptest.Server, *laravel.App) {
+func Server(t testing.TB, overrides map[string]string) (*httptest.Server, *laravel.App) {
 	t.Helper()
 
 	vars := maps.Clone(env)
+	maps.Copy(vars, overrides)
 	vars["APP_KEY"] = crypt.GenerateKey(crypt.AES256CBC)
 
 	options := bootstrap.Options()
