@@ -18,6 +18,13 @@ export interface Scene {
 const gridSpacing = 100;
 const pelletRadius = 5;
 const pelletColors = Array.from({ length: 256 }, (_, value) => hue(value, 70, 62));
+const nameHeight = 22;
+const maxPixelRatio = 2;
+
+/** The canvas resolution: the screen's own, up to 2×, past which phones paint far more pixels for no visible gain. */
+export function pixelRatio(): number {
+    return Math.min(devicePixelRatio, maxPixelRatio);
+}
 
 export function prepareScene(previous: Frame | null, current: Frame): Scene {
     return {
@@ -34,7 +41,7 @@ export function prepareScene(previous: Frame | null, current: Frame): Scene {
  */
 export function drawWorld(ctx: CanvasRenderingContext2D, world: World, scene: Scene, now: number) {
     const { current } = scene;
-    const ratio = devicePixelRatio;
+    const ratio = pixelRatio();
     const width = ctx.canvas.width / ratio;
     const height = ctx.canvas.height / ratio;
     const progress = Math.min(Math.max((now - current.receivedAt) / (1000 / world.tickRate), 0), 1);
@@ -51,21 +58,37 @@ export function drawWorld(ctx: CanvasRenderingContext2D, world: World, scene: Sc
     ctx.fillRect(0, 0, width, height);
     drawGrid(ctx, world.size, cameraX, cameraY, width, height, scale, screenX, screenY);
 
+    const visible = (x: number, y: number, radius: number, below = 0) =>
+        x + radius > 0 && x - radius < width && y + radius + below > 0 && y - radius < height;
+
+    const pelletSize = pelletRadius * scale;
     for (const pellet of current.pellets) {
-        circle(ctx, screenX(pellet.x), screenY(pellet.y), pelletRadius * scale, pelletColors[pellet.hue]);
+        const x = screenX(pellet.x);
+        const y = screenY(pellet.y);
+        if (visible(x, y, pelletSize)) {
+            circle(ctx, x, y, pelletSize, pelletColors[pellet.hue]);
+        }
     }
 
     for (const gopher of scene.ordered) {
         const last = scene.previous.get(gopher.id) ?? gopher;
+        const x = screenX(lerp(last.x, gopher.x, progress));
+        const y = screenY(lerp(last.y, gopher.y, progress));
+        const radius = lerp(last.r, gopher.r, progress) * scale;
+        // The ears reach past the body, and a human's name hangs below it.
+        if (!visible(x, y, radius * 1.1, gopher.human ? nameHeight : 0)) {
+            continue;
+        }
+
         const dx = gopher.x - last.x;
         const dy = gopher.y - last.y;
         const moving = dx !== 0 || dy !== 0;
         drawGopher(
             ctx,
             gopher,
-            screenX(lerp(last.x, gopher.x, progress)),
-            screenY(lerp(last.y, gopher.y, progress)),
-            lerp(last.r, gopher.r, progress) * scale,
+            x,
+            y,
+            radius,
             moving ? Math.cos(Math.atan2(dy, dx)) : 0,
             moving ? Math.sin(Math.atan2(dy, dx)) : 0,
         );

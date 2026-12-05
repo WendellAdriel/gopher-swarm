@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { connect, type GameClient } from '../game/client';
 import type { Frame, Stats } from '../game/protocol';
-import { drawWorld, prepareScene, type Scene, type World } from '../game/render';
+import { drawWorld, pixelRatio, prepareScene, type Scene, type World } from '../game/render';
 
 interface Props {
     socketPath: string;
@@ -97,8 +97,8 @@ export default function Game({ socketPath, world }: Props) {
             frameRequest = requestAnimationFrame(draw);
         };
         const resize = () => {
-            element.width = innerWidth * devicePixelRatio;
-            element.height = innerHeight * devicePixelRatio;
+            element.width = innerWidth * pixelRatio();
+            element.height = innerHeight * pixelRatio();
         };
         const steer = (event: PointerEvent) => {
             const dx = event.clientX - innerWidth / 2;
