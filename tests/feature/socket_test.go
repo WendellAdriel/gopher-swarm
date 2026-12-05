@@ -24,8 +24,8 @@ func TestAPlayerJoinsSteersAndLeavesOverTheSocket(t *testing.T) {
 
 	send(t, conn, map[string]any{"type": "join", "name": "Wendell"})
 	welcome := readText(t, conn)
-	if welcome["type"] != "welcome" || welcome["id"] == nil {
-		t.Fatalf("first message = %v, want a welcome with the player's id", welcome)
+	if welcome["type"] != "welcome" || welcome["id"] == nil || welcome["name"] != "Wendell" {
+		t.Fatalf("first message = %v, want a welcome with the player's id and name", welcome)
 	}
 
 	send(t, conn, map[string]any{"type": "steer", "angle": 0, "throttle": 1})
