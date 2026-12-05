@@ -3,6 +3,7 @@ package bootstrap
 import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+	"go.laravel.com/crypt"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
@@ -26,7 +27,15 @@ func Options() laravel.Options {
 		},
 		Views: resources.Views,
 
-		Services: laravel.BuildServices(services.New),
+		Configure: configure,
+		Services:  laravel.BuildServices(services.New),
+	}
+}
+
+func configure(cfg *config.Config, env *config.Env) {
+	// The arena keeps nothing in cookies across restarts, so a per-boot key is enough when none is set...
+	if cfg.App.Key == "" {
+		cfg.App.Key = crypt.GenerateKey(cfg.App.Cipher)
 	}
 }
 
