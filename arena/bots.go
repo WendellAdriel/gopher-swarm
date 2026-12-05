@@ -56,13 +56,7 @@ func (a *Arena) think(bot *Player) (float64, bool) {
 }
 
 func (a *Arena) flee(bot *Player) (float64, bool) {
-	threat, nearest := (*Player)(nil), botSight
-	a.grid.near(bot.x, bot.y, botSight, func(other *Player) {
-		if d := distance(bot.x, bot.y, other.x, other.y); other != bot && other.mass >= bot.mass*1.2 && d < nearest {
-			threat, nearest = other, d
-		}
-	})
-
+	threat := a.nearestGopher(bot, func(other *Player) bool { return other.mass >= bot.mass*1.2 })
 	if threat == nil {
 		return 0, false
 	}
@@ -71,18 +65,28 @@ func (a *Arena) flee(bot *Player) (float64, bool) {
 }
 
 func (a *Arena) hunt(bot *Player) (float64, bool) {
-	prey, nearest := (*Player)(nil), botSight
-	a.grid.near(bot.x, bot.y, botSight, func(other *Player) {
-		if d := distance(bot.x, bot.y, other.x, other.y); other != bot && bot.mass >= other.mass*1.2 && d < nearest {
-			prey, nearest = other, d
-		}
-	})
-
+	prey := a.nearestGopher(bot, func(other *Player) bool { return bot.mass >= other.mass*1.2 })
 	if prey == nil {
 		return 0, false
 	}
 
 	return math.Atan2(prey.y-bot.y, prey.x-bot.x), true
+}
+
+// nearestGopher finds the closest living gopher in the bot's sight that
+// matches, or nil.
+func (a *Arena) nearestGopher(bot *Player, matches func(other *Player) bool) *Player {
+	found, nearest := (*Player)(nil), botSight
+	a.grid.near(bot.x, bot.y, botSight, func(other *Player) {
+		if other == bot || !other.alive || !matches(other) {
+			return
+		}
+		if d := distance(bot.x, bot.y, other.x, other.y); d < nearest {
+			found, nearest = other, d
+		}
+	})
+
+	return found
 }
 
 func (a *Arena) graze(bot *Player) (float64, bool) {

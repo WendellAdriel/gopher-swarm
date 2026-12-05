@@ -61,6 +61,63 @@ func TestAGopherNeedsTwentyPercentMoreMassToEatAnother(t *testing.T) {
 	}
 }
 
+func TestGophersEatAcrossGridCells(t *testing.T) {
+	tests := []struct {
+		name      string
+		preyX     float64
+		wantEaten bool
+	}{
+		{"covered across the cell edge", 1205, true},
+		{"too little overlap", 1210, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := New(Config{MaxPlayers: 2})
+			a.pellets = nil
+			predator, prey := join(t, a), join(t, a)
+			place(predator, 1195, 1000, 12)
+			place(prey, tt.preyX, 1000, 10)
+
+			step(a)
+
+			if eaten := !prey.alive; eaten != tt.wantEaten {
+				t.Fatalf("prey eaten = %v, want %v", eaten, tt.wantEaten)
+			}
+		})
+	}
+}
+
+func TestAGopherEatsAPelletAcrossAGridCell(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	p := join(t, a)
+	place(p, 1195, 1000, spawnMass)
+	a.pellets = []pellet{{x: 1205, y: 1000}}
+
+	step(a)
+
+	if p.mass != spawnMass+1 {
+		t.Fatalf("mass = %v, want %v", p.mass, spawnMass+1)
+	}
+}
+
+func TestStepMovesByTheTimeSinceTheLastStepUpToAQuarterSecond(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	a.pellets = nil
+	p := join(t, a)
+	place(p, 1000, 1000, spawnMass)
+	p.Steer(0, 1)
+	a.steppedAt = time.Now().Add(-time.Second)
+
+	if err := a.Step(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if want := 1000 + p.speed()*0.25; math.Abs(p.x-want) > 1e-9 {
+		t.Fatalf("x = %v, want %v after a step capped at 0.25s", p.x, want)
+	}
+}
+
 func TestGophersStayInsideTheWorld(t *testing.T) {
 	a := New(Config{MaxPlayers: 1})
 	a.pellets = nil
@@ -93,6 +150,7 @@ func TestBiggerGophersMoveSlower(t *testing.T) {
 
 func TestStepsKeepTheBotsOnTarget(t *testing.T) {
 	a := New(Config{Bots: 30})
+	t.Cleanup(a.Close)
 	a.pellets = nil
 
 	step(a)
@@ -123,6 +181,7 @@ func TestStepsKeepTheBotsOnTarget(t *testing.T) {
 
 func TestSwarmBotsLeaveWhenTheyExpire(t *testing.T) {
 	a := New(Config{MaxSwarm: 60})
+	t.Cleanup(a.Close)
 	a.pellets = nil
 
 	if got := a.Swarm(); got != swarmSize {
@@ -148,6 +207,22 @@ func TestSwarmBotsLeaveWhenTheyExpire(t *testing.T) {
 	}
 	if got := a.Swarm(); got != 1 {
 		t.Fatalf("swarm after one expired released %d, want 1", got)
+	}
+}
+
+func TestBotsIgnoreGophersEatenThisStep(t *testing.T) {
+	a := New(Config{MaxPlayers: 2})
+	a.pellets = nil
+	bot := newPlayer(a.nextID.Add(1), "", true)
+	a.players[bot.ID] = bot
+	ghost := join(t, a)
+	place(bot, 1000, 1000, 20)
+	place(ghost, 1100, 1000, spawnMass)
+	a.index()
+	ghost.die(a.tick, "someone")
+
+	if _, ok := a.hunt(bot); ok {
+		t.Fatal("bot hunts a gopher that was already eaten")
 	}
 }
 

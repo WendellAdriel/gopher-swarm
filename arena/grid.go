@@ -17,10 +17,6 @@ type entry[T any] struct {
 	value T
 }
 
-func newGrid[T any]() grid[T] {
-	return grid[T]{}
-}
-
 func (g *grid[T]) reset() {
 	for i := range g.buckets {
 		g.buckets[i] = g.buckets[i][:0]

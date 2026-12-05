@@ -70,12 +70,10 @@ type pellet struct {
 // New creates an arena scattered with pellets. Bots arrive on the first steps.
 func New(config Config) *Arena {
 	a := &Arena{
-		config:     config,
-		started:    time.Now(),
-		players:    make(map[uint32]*Player),
-		pellets:    make([]pellet, pellets),
-		grid:       newGrid[*Player](),
-		pelletGrid: newGrid[int](),
+		config:  config,
+		started: time.Now(),
+		players: make(map[uint32]*Player),
+		pellets: make([]pellet, pellets),
 	}
 
 	for i := range a.pellets {
@@ -123,6 +121,16 @@ func (a *Arena) Respawn(p *Player) {
 
 	if !p.alive {
 		p.spawn()
+	}
+}
+
+// Close stops every bot goroutine and every player's stream.
+func (a *Arena) Close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	for _, p := range a.players {
+		a.remove(p)
 	}
 }
 
@@ -207,11 +215,14 @@ func (a *Arena) addBot() *Player {
 }
 
 func (a *Arena) remove(p *Player) {
+	p.alive = false
 	delete(a.players, p.ID)
 	close(p.done)
 }
 
 // index rebuilds the spatial grids that collisions, views, and bots search.
+// Gophers eaten or removed later in the step stay in the grid until the next
+// one, so searches skip players that are no longer alive.
 func (a *Arena) index() {
 	a.grid.reset()
 	for _, p := range a.players {
