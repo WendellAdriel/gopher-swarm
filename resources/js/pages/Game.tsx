@@ -247,11 +247,11 @@ function Meter({ stats }: { stats: Stats | null }) {
     return (
         <aside
             data-meter
-            className="pointer-events-none absolute top-4 left-4 w-72 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur"
+            className="pointer-events-none absolute top-3 right-3 left-3 rounded-xl border border-slate-700/60 bg-slate-950/75 p-3 text-[11px] backdrop-blur sm:top-4 sm:right-auto sm:left-4 sm:w-72 sm:p-4 sm:text-xs"
         >
-            <h2 className="mb-2 font-semibold tracking-wide text-[#00ADD8] uppercase">Live meter</h2>
+            <h2 className="mb-1 font-semibold tracking-wide text-[#00ADD8] uppercase sm:mb-2">Live meter</h2>
             {stats === null && <p className="text-slate-500">Measuring…</p>}
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 sm:gap-y-1">
                 {rows.map(([label, value]) => (
                     <div key={label} className="contents">
                         <dt className="text-slate-400">{label}</dt>
@@ -266,7 +266,7 @@ function Meter({ stats }: { stats: Stats | null }) {
 
 function Leaderboard({ stats }: { stats: Stats | null }) {
     return (
-        <aside className="pointer-events-none absolute top-4 right-4 w-52 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur">
+        <aside className="pointer-events-none absolute top-4 right-4 hidden w-52 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur sm:block [@media(max-height:500px)]:hidden">
             <h2 className="mb-2 font-semibold tracking-wide text-[#00ADD8] uppercase">Leaderboard</h2>
             <ol className="flex flex-col gap-1">
                 {stats?.leaderboard.map((leader, index) => (
