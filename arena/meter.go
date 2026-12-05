@@ -42,6 +42,11 @@ type Leader struct {
 	Bot  bool   `json:"bot"`
 }
 
+// minCPUWindow is the shortest window a CPU reading covers. Over a few
+// milliseconds, such as from boot to the first measurement, a burst of work
+// elsewhere in the process reads as several CPUs' worth.
+const minCPUWindow = 100 * time.Millisecond
+
 // meter counts the arena's work between measurements.
 type meter struct {
 	steps     atomic.Uint64
@@ -73,11 +78,16 @@ func (a *Arena) Measure(context.Context) error {
 	cpuTime := processCPUTime()
 	steps, stepNanos := a.meter.steps.Swap(0), a.meter.stepNanos.Swap(0)
 
+	var cpuPercent float64
+	if window := now.Sub(a.meter.measuredAt); window >= minCPUWindow {
+		cpuPercent = 100 * (cpuTime - a.meter.cpuTime).Seconds() / window.Seconds()
+	}
+
 	stats := Stats{
 		Goroutines:      runtime.NumGoroutine(),
 		HeapBytes:       memory.HeapAlloc,
 		RSSBytes:        residentBytes(memory.Sys),
-		CPUPercent:      100 * (cpuTime - a.meter.cpuTime).Seconds() / elapsed,
+		CPUPercent:      cpuPercent,
 		CPUs:            runtime.GOMAXPROCS(0),
 		TickRate:        float64(steps) / elapsed,
 		BytesPerSecond:  uint64(float64(a.meter.bytes.Swap(0)) / elapsed),
