@@ -40,6 +40,15 @@ func Options() laravel.Options {
 					return services.From(ctx).Arena.Step(ctx)
 				},
 			},
+			{
+				Name:        "arena-meter",
+				Every:       time.Second,
+				Immediately: true,
+				When:        onServer,
+				Run: func(ctx context.Context) error {
+					return services.From(ctx).Arena.Measure(ctx)
+				},
+			},
 		},
 
 		Configure: configure,

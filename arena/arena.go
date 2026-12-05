@@ -60,6 +60,7 @@ type Arena struct {
 
 	nextID atomic.Uint32
 	humans atomic.Int32
+	meter  meter
 }
 
 type pellet struct {
@@ -152,17 +153,18 @@ func (a *Arena) Swarm() int {
 // Step moves the world forward by the time since the previous step, then
 // wakes every human player's goroutine to send its view.
 func (a *Arena) Step(context.Context) error {
-	started := time.Now()
+	now := time.Now()
 
 	a.mu.Lock()
 	dt := 1.0 / TickRate
 	if !a.steppedAt.IsZero() {
-		dt = min(started.Sub(a.steppedAt).Seconds(), 0.25)
+		dt = min(now.Sub(a.steppedAt).Seconds(), 0.25)
 	}
-	a.steppedAt = started
+	a.steppedAt = now
 	a.advance(dt)
 	a.mu.Unlock()
 
+	a.meter.step(time.Since(now))
 	a.wakePlayers()
 
 	return nil
