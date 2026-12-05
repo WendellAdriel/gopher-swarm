@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"log/slog"
 	"maps"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/web"
 
 	"app/bootstrap"
 )
@@ -30,7 +32,7 @@ func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
 }
 
 // Server runs the application on a real listener, for clients such as
-// WebSockets that need a connection the test client can't provide...
+// WebSockets that need a connection the test client can't provide.
 func Server(t testing.TB) (*httptest.Server, *laravel.App) {
 	t.Helper()
 
@@ -38,6 +40,7 @@ func Server(t testing.TB) (*httptest.Server, *laravel.App) {
 	vars["APP_KEY"] = crypt.GenerateKey(crypt.AES256CBC)
 
 	options := bootstrap.Options()
+	options.Logger = slog.New(web.LogHandler(slog.NewTextHandler(t.Output(), nil)))
 	options.Env = config.NewEnv(vars)
 	options.Config = config.FromEnv(options.Env)
 
