@@ -140,7 +140,7 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player, not
 	s.deadline.Stop()
 	defer s.deadline.Stop()
 
-	welcome := map[string]any{"type": "welcome", "id": p.ID, "world": WorldSize, "tickRate": TickRate}
+	welcome := map[string]any{"type": "welcome", "id": p.ID, "name": p.Name, "world": WorldSize, "tickRate": TickRate}
 	if err := a.writeJSON(s, welcome); err != nil {
 		return
 	}

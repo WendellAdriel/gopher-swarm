@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { connect, type GameClient } from '../game/client';
 import type { Frame, Stats } from '../game/protocol';
 import { drawWorld, pixelRatio, prepareScene, type Scene, type World } from '../game/render';
+import { drawScoreCard, massFromRadius, type Score } from '../game/scorecard';
 
 interface Props {
     socketPath: string;
@@ -12,7 +13,7 @@ interface Props {
 type Phase =
     | { kind: 'joining' }
     | { kind: 'playing' }
-    | { kind: 'eaten'; by: string }
+    | { kind: 'eaten'; score: Score }
     | { kind: 'closed'; reason: string };
 
 const nameKey = 'gopher-swarm:name';
@@ -22,6 +23,7 @@ export default function Game({ socketPath, world }: Props) {
     const client = useRef<GameClient | null>(null);
     const latest = useRef<Frame | null>(null);
     const scene = useRef<Scene | null>(null);
+    const life = useRef({ name: '', bornAt: 0, peakMass: 0 });
     const [name, setName] = useState('');
     const [playing, setPlaying] = useState(false);
     const [connection, setConnection] = useState(0);
@@ -52,17 +54,27 @@ export default function Game({ socketPath, world }: Props) {
             onFrame(frame) {
                 scene.current = prepareScene(latest.current, frame);
                 latest.current = frame;
+                life.current.peakMass = Math.max(life.current.peakMass, massFromRadius(frame.selfRadius));
             },
             onMessage(message) {
                 switch (message.type) {
                     case 'welcome':
+                        life.current = { name: message.name, bornAt: performance.now(), peakMass: 0 };
                         setPhase({ kind: 'playing' });
                         break;
                     case 'stats':
                         setStats(message);
                         break;
                     case 'eaten':
-                        setPhase({ kind: 'eaten', by: message.by });
+                        setPhase({
+                            kind: 'eaten',
+                            score: {
+                                name: life.current.name,
+                                mass: life.current.peakMass,
+                                seconds: (performance.now() - life.current.bornAt) / 1000,
+                                eatenBy: message.by,
+                            },
+                        });
                         break;
                     case 'swarm':
                         setSwarmMessage(
@@ -138,6 +150,7 @@ export default function Game({ socketPath, world }: Props) {
 
     const respawn = () => {
         client.current?.respawn();
+        life.current = { ...life.current, bornAt: performance.now(), peakMass: 0 };
         setPhase({ kind: 'playing' });
     };
 
@@ -177,7 +190,14 @@ export default function Game({ socketPath, world }: Props) {
             )}
 
             {phase.kind === 'eaten' && (
-                <Overlay title="You were eaten" detail={`by ${phase.by}`} action="Play again" onAction={respawn} />
+                <Overlay
+                    title="You were eaten"
+                    detail={`by ${phase.score.eatenBy} at mass ${Math.round(phase.score.mass)}`}
+                    action="Play again"
+                    onAction={respawn}
+                >
+                    <ShareScore score={phase.score} />
+                </Overlay>
             )}
             {phase.kind === 'closed' && playing && (
                 <Overlay title="Disconnected" detail={phase.reason} action="Rejoin" onAction={rejoin} />
@@ -287,11 +307,13 @@ function Overlay({
     detail,
     action,
     onAction,
+    children,
 }: {
     title: string;
     detail: string;
     action: string;
     onAction: () => void;
+    children?: ReactNode;
 }) {
     return (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60">
@@ -308,6 +330,7 @@ function Overlay({
                 <p id="overlay-detail" className="text-sm text-slate-400">
                     {detail}
                 </p>
+                {children}
                 <button
                     type="button"
                     autoFocus
@@ -317,6 +340,66 @@ function Overlay({
                     {action}
                 </button>
             </div>
+        </div>
+    );
+}
+
+/** Previews the player's score card with buttons to download it or copy it for pasting into a post. */
+function ShareScore({ score }: { score: Score }) {
+    const [card, setCard] = useState<{ blob: Blob; url: string } | null>(null);
+    const [status, setStatus] = useState('');
+    const canCopy = typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write !== undefined;
+
+    useEffect(() => {
+        let url = '';
+        drawScoreCard(score)
+            .then((blob) => {
+                url = URL.createObjectURL(blob);
+                setCard({ blob, url });
+            })
+            .catch(() => setStatus('The score card could not be drawn.'));
+
+        return () => URL.revokeObjectURL(url);
+    }, [score]);
+
+    const copy = () => {
+        if (!card) {
+            return;
+        }
+        navigator.clipboard
+            .write([new ClipboardItem({ 'image/png': card.blob })])
+            .then(() => setStatus('Copied. Paste it into your post.'))
+            .catch(() => setStatus('Copying was blocked. Download it instead.'));
+    };
+
+    const buttonClass =
+        'rounded-lg border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-[#00ADD8] disabled:opacity-50';
+
+    return (
+        <div className="flex w-full max-w-xs flex-col items-center gap-2">
+            {card && (
+                <img src={card.url} alt={`Score card: mass ${Math.round(score.mass)}`} className="w-full rounded-lg" />
+            )}
+            <div className="flex gap-2">
+                <a
+                    href={card?.url}
+                    download="gopher-swarm-score.png"
+                    aria-disabled={!card}
+                    className={`${buttonClass} ${card ? '' : 'pointer-events-none opacity-50'}`}
+                >
+                    Download
+                </a>
+                {canCopy && (
+                    <button type="button" onClick={copy} disabled={!card} className={buttonClass}>
+                        Copy image
+                    </button>
+                )}
+            </div>
+            {status && (
+                <p role="status" className="text-xs text-slate-400">
+                    {status}
+                </p>
+            )}
         </div>
     );
 }

@@ -50,7 +50,7 @@ export interface Stats {
 }
 
 export type ServerMessage =
-    | { type: 'welcome'; id: number; world: number; tickRate: number }
+    | { type: 'welcome'; id: number; name: string; world: number; tickRate: number }
     | ({ type: 'stats' } & Stats)
     | { type: 'eaten'; by: string }
     | { type: 'swarm'; released: number };
