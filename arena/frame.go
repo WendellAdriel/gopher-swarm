@@ -11,8 +11,10 @@ const (
 	flagHuman = 1 << 0
 	flagSelf  = 1 << 1
 
-	viewBase         = 800.0
-	viewPerRadius    = 3.0
+	// ViewBase and ViewPerRadius size a player's view: bigger gophers see further.
+	ViewBase      = 800.0
+	ViewPerRadius = 3.0
+
 	maxFrameGophers  = 500
 	maxFramePellets  = 800
 	fixedPointScale  = 16
@@ -34,7 +36,7 @@ func (a *Arena) frame(p *Player, buf []byte) []byte {
 	if p.alive {
 		selfRadius = p.radius()
 	}
-	view := viewBase + selfRadius*viewPerRadius
+	view := ViewBase + selfRadius*ViewPerRadius
 
 	buf = append(buf, frameState)
 	buf = binary.LittleEndian.AppendUint32(buf, a.tick)
