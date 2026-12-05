@@ -1,3 +1,5 @@
+<p align="center"><img src="public/icon.png" width="128" alt="Gopher Swarm icon"></p>
+
 # Gopher Swarm
 
 A massively multiplayer browser arena where every gopher is a goroutine, and the whole world runs in one small [Laravel for Go](https://laravel.com/go) binary.
