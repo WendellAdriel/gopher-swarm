@@ -1,34 +1,64 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Gopher Swarm
 
-## About Laravel
+A massively multiplayer browser arena where every gopher is a goroutine, and the whole world runs in one small [Laravel for Go](https://laravel.com/go) binary.
 
-Laravel for Go is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Play it at **https://gopher-swarm.laravel.cloud**.
 
-- [Simple, fast routing engine](https://laravel.com/go/docs/routing).
-- Expressive [request validation](https://laravel.com/go/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/go/docs/session) and [cache](https://laravel.com/go/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/go/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/go/docs/migrations).
-- [Robust background job processing](https://laravel.com/go/docs/queues).
-- [Concurrent task management](https://laravel.com/go/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/go/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/go/docs/broadcasting).
-- Modern full-stack frontend integration with [Inertia](https://laravel.com/go/docs/inertia).
+Eat pellets and smaller gophers, avoid the bigger ones, and press **Release the swarm** to drop 50 more bots into the world. The live meter in the corner shows what all of that costs the server: players, bots, goroutines, RAM, CPU, tick time and bytes sent per second.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## How it works
 
-## Learning Laravel
+- **One world, in memory.** The `arena` package holds every gopher and pellet behind one `sync.RWMutex`. There's no database.
+- **A server tick is the game loop.** A Laravel `Tick` named `arena-step` runs 20 times a second inside the web server process. It moves every gopher, resolves who ate whom, and wakes the players. A second tick, `arena-meter`, measures the process once a second.
+- **A goroutine per gopher.**
+  - Every bot runs its own goroutine. A few times a second it looks around under a read lock and decides to flee, hunt, graze or wander.
+  - Every human gets a goroutine that wakes after each step, renders that player's view into a binary frame, and writes it to the socket. A slow browser misses frames; it never holds up the tick.
+- **A raw WebSocket on the hot path.** `/ws` is a standard `http.Handler` (using [`coder/websocket`](https://github.com/coder/websocket)) mounted with `route.Handle`. Frames are little-endian, fixed-point binary, about 2 KB each, and the layout is documented in [`arena/frame.go`](arena/frame.go). Laravel's Reverb speaks the Pusher protocol and rate-limits client messages, which suits presence and app events, not 20 position updates a second per player.
+- **A thin browser.** The React page decodes frames, interpolates between the last two, and draws them on a canvas.
 
-Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).
+Measured locally on 2 vCPUs with 300 bots and 100 connected players steering constantly: about 37 MB RSS, 15% of one CPU, a 185 µs step, a steady 20 Hz tick and about 3.8 MB/s of frames.
 
-## Code of Conduct
+## Running locally
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+You need Go 1.27+, Node.js and the [Laravel CLI](https://laravel.com/go/docs/installation).
 
-## Security Vulnerabilities
+```shell
+cp .env.example .env
+laravel key:generate
+npm install
+laravel dev
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Then open http://127.0.0.1:8000.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SWARM_BOTS` | `300` | Bots that always roam the arena |
+| `SWARM_MAX_SWARM` | `1000` | Most extra bots visitors may release at once |
+| `SWARM_MAX_PLAYERS` | `300` | Most human players connected at once |
+
+## Checks
+
+```shell
+make check            # format check, lint, gohawk, go mod verify, tests, govulncheck
+make test-race
+npm run check
+npm run types:check
+```
+
+CI runs the same commands on every push.
+
+## Deployment
+
+The app runs on [Laravel Cloud](https://cloud.laravel.com) as one `flex-512mb` replica with Scale-to-Zero off, because the world lives in that process's memory. Several replicas would each run a separate world. Cloud builds the frontend and the binary:
+
+```shell
+npm ci --audit false
+npm run build
+
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o app .
+```
 
 ## License
 
-Laravel for Go is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Gopher Swarm is open-source software licensed under the [MIT license](LICENSE.md).
