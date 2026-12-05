@@ -16,7 +16,27 @@ Eat pellets and smaller gophers, avoid the bigger ones, and press **Release the 
 - **A raw WebSocket on the hot path.** `/ws` is a standard `http.Handler` (using [`coder/websocket`](https://github.com/coder/websocket)) mounted with `route.Handle`. Frames are little-endian, fixed-point binary, about 2 KB each, and the layout is documented in [`arena/frame.go`](arena/frame.go). Laravel's Reverb speaks the Pusher protocol and rate-limits client messages, which suits presence and app events, not 20 position updates a second per player.
 - **A thin browser.** The React page decodes frames, interpolates between the last two, and draws them on a canvas.
 
-Measured on the live Laravel Cloud instance (`flex-512mb`, 2 vCPUs) with 300 bots and 150 connected players steering constantly: 609 goroutines, about 41 MB RSS, 18% of one CPU, a 192 µs step, a 19 to 20 Hz tick and about 5.9 MB/s of frames. Idle, with only the bots, it uses 310 goroutines and about 26 MB RSS.
+## Difficulty
+
+Bots are tuned so a new player has a fair start:
+
+- Bots stop growing at 150 mass, so a player can always outgrow them.
+- New and respawning players appear at least 600 units from any bigger gopher. In a crowded world they get the safest of 12 random spots.
+- Spawn protection lasts 5 seconds.
+- Bots don't chase human players under 30 mass. They still eat one that bumps into them.
+
+On the live arena, a scripted player that runs from bigger gophers and chases food dies about once a minute, with a median life of 26 seconds. A player steering at random dies about 5 times a minute.
+
+## Benchmarks
+
+Measured on the live Laravel Cloud instance. It runs on `flex-512mb`, the smallest app instance size Cloud offers, where Go sees 2 vCPUs.
+
+| Load | Goroutines | RAM (RSS) | CPU | Step | Tick | Frames out |
+| --- | --- | --- | --- | --- | --- | --- |
+| 300 bots, no players | 309 | about 26 MB | 4% of one CPU | 150 µs | 20 Hz | none |
+| 300 bots, 150 players steering constantly | 609 | about 41 MB | 21% of one CPU | 205 µs | 20 Hz | 3,000 frames/s, about 5.4 MB/s |
+
+Each player gets about 19 frames a second, averaging 1.9 KB each.
 
 ## Running locally
 
