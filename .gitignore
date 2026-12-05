@@ -17,7 +17,5 @@
 /public/build
 /public/hot
 /storage/framework/air
-/storage/framework/air-queue
 Thumbs.db
-/bin
-coverage.out
+/coverage.out
