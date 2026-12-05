@@ -247,6 +247,69 @@ func TestNewlySpawnedGophersCannotBeEaten(t *testing.T) {
 	}
 }
 
+func TestBotsStopGrowingAtTheirCap(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	bot := newPlayer(a.nextID.Add(1), "", true)
+	a.players[bot.ID] = bot
+	prey := join(t, a)
+	place(bot, 1000, 1000, botMaxMass)
+	place(prey, 1000, 1000, spawnMass)
+	a.pellets = []pellet{{x: 1001, y: 1000}}
+
+	step(a)
+
+	if prey.alive {
+		t.Fatal("a capped bot can no longer eat")
+	}
+	if bot.mass > botMaxMass {
+		t.Fatalf("bot mass = %v, want at most %v", bot.mass, botMaxMass)
+	}
+}
+
+func TestBotsLeaveSmallHumansAlone(t *testing.T) {
+	tests := []struct {
+		name      string
+		mass      float64
+		wantHunts bool
+	}{
+		{"a newcomer", newcomerMass - 1, false},
+		{"a grown player", newcomerMass, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := New(Config{MaxPlayers: 1})
+			a.pellets = nil
+			bot := newPlayer(a.nextID.Add(1), "", true)
+			a.players[bot.ID] = bot
+			human := join(t, a)
+			place(bot, 1000, 1000, botMaxMass)
+			place(human, 1100, 1000, tt.mass)
+			a.index()
+
+			if _, hunts := a.hunt(bot); hunts != tt.wantHunts {
+				t.Fatalf("bot hunts = %v, want %v", hunts, tt.wantHunts)
+			}
+		})
+	}
+}
+
+func TestPlayersSpawnAwayFromBiggerGophers(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	a.pellets = nil
+	threat := newPlayer(a.nextID.Add(1), "", true)
+	a.players[threat.ID] = threat
+	place(threat, WorldSize/2, WorldSize/2, botMaxMass)
+	a.index()
+
+	for range 50 {
+		x, y := a.safeSpot()
+		if d := distance(x, y, threat.x, threat.y); d < safeSpawnDistance {
+			t.Fatalf("spawned %v from a bigger gopher, want at least %v", d, safeSpawnDistance)
+		}
+	}
+}
+
 func TestJoinRejectsPlayersOverTheLimit(t *testing.T) {
 	a := New(Config{MaxPlayers: 1})
 
