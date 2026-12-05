@@ -3,13 +3,25 @@ package leaderboard
 import (
 	"slices"
 	"testing"
+
+	"app/arena"
 )
 
 func TestTheBoardKeepsEachNamesBestScore(t *testing.T) {
 	b := New()
 
-	for _, e := range []Entry{{"Ada", 40}, {"Linus", 90}, {"Ada", 70}, {"Ada", 55}} {
-		b.Record(e)
+	for _, tt := range []struct {
+		entry Entry
+		kept  bool
+	}{
+		{Entry{"Ada", 40}, true},
+		{Entry{"Linus", 90}, true},
+		{Entry{"Ada", 70}, true},
+		{Entry{"Ada", 55}, false},
+	} {
+		if kept := b.Record(tt.entry); kept != tt.kept {
+			t.Fatalf("Record(%v) = %v, want %v", tt.entry, kept, tt.kept)
+		}
 	}
 
 	if got, want := b.entries, []Entry{{"Linus", 90}, {"Ada", 70}}; !slices.Equal(got, want) {
@@ -38,7 +50,7 @@ func TestOnlyScoresBetterThanTheLastPlaceJoinAFullBoard(t *testing.T) {
 func TestAnonymousAndEmptyScoresStayOffTheBoard(t *testing.T) {
 	b := New()
 
-	if b.Record(Entry{"Anonymous gopher", 500}) || b.Record(Entry{"Ada", 0}) {
+	if b.Record(Entry{arena.AnonymousName, 500}) || b.Record(Entry{"Ada", 0}) {
 		t.Fatalf("board = %v, want it empty", b.entries)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/db"
 
 	"app/leaderboard"
+	"app/services"
 	"app/tests"
 )
 
@@ -51,4 +52,18 @@ func TestTheLobbyShowsTheSavedHallOfFame(t *testing.T) {
 		AssertProp("hallOfFame.0.mass", 90.0).
 		AssertProp("hallOfFame.1.name", "Ada").
 		AssertProp("hallOfFame.1.mass", 70.0)
+}
+
+func TestScoresFromThisProcessJoinTheSavedHallOfFame(t *testing.T) {
+	client := tests.New(t)
+	if err := leaderboard.Save(client.Context(), leaderboard.Entry{Name: "Linus", Mass: 90}); err != nil {
+		t.Fatal(err)
+	}
+
+	services.From(client.Context()).Leaderboard.Record(leaderboard.Entry{Name: "Grace", Mass: 120})
+
+	client.Get("/").
+		AssertOK().
+		AssertProp("hallOfFame.0.name", "Grace").
+		AssertProp("hallOfFame.1.name", "Linus")
 }
