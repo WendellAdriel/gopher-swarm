@@ -242,7 +242,7 @@ function Meter({ stats }: { stats: Stats | null }) {
               ['Goroutines', String(stats.goroutines)],
               ['RAM (RSS)', formatBytes(stats.rssBytes)],
               ['Heap', formatBytes(stats.heapBytes)],
-              ['CPU', `${stats.cpuPercent.toFixed(1)}% of ${stats.cpus} vCPU`],
+              ['CPU', `${stats.cpuPercent.toFixed(1)}% of one CPU`],
               ['Tick', `${stats.tickRate.toFixed(1)} Hz · ${Math.round(stats.stepMicros)} µs`],
               ['Out', `${formatBytes(stats.bytesPerSecond)}/s · ${stats.framesPerSecond} frames/s`],
           ]
