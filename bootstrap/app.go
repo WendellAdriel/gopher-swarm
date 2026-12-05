@@ -41,7 +41,7 @@ func Options() laravel.Options {
 				TwitterCard: "summary_large_image",
 				ThemeColors: []head.ThemeColor{{Color: "#0b1020"}},
 				Icons: []head.Icon{
-					{Href: "/favicon.ico", Sizes: "48x48"},
+					{Href: "/favicon.ico", Sizes: "48x48 32x32 16x16"},
 					head.AppleTouchIcon("/apple-touch-icon.png", "180x180"),
 				},
 			},
