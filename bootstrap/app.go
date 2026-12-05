@@ -7,11 +7,14 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
+	"go.laravel.com/db"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
 	"app/arena"
+	"app/database/migrations"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -30,7 +33,9 @@ func Options() laravel.Options {
 				ErrorPage: "Error",
 			})
 		},
-		Views: resources.Views,
+		Views:      resources.Views,
+		Drivers:    []db.Driver{postgres.Driver},
+		Migrations: migrations.All,
 		Head: head.Config{
 			Defaults: head.Head{
 				Description: "An MMO browser arena where every gopher is a goroutine, running in one small Laravel for Go binary.",

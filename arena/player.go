@@ -22,6 +22,7 @@ type Player struct {
 	Bot  bool
 
 	x, y, mass float64
+	peakMass   float64
 	alive      bool
 	// protectedUntil keeps a fresh spawn from being eaten before its player can react...
 	protectedUntil time.Time
@@ -69,6 +70,7 @@ func (p *Player) spawn() {
 	p.x = 100 + rand.Float64()*(WorldSize-200)
 	p.y = 100 + rand.Float64()*(WorldSize-200)
 	p.mass = spawnMass
+	p.peakMass = spawnMass
 	p.alive = true
 	p.eatenBy = ""
 	p.protectedUntil = time.Now().Add(spawnProtection)

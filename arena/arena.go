@@ -50,6 +50,15 @@ type Config struct {
 	MaxPlayers int
 	// MaxPerAddress caps the sockets one IP address may hold at once.
 	MaxPerAddress int
+	// Finished, when set, receives each human life's best mass when the
+	// player is eaten or leaves. The arena holds its lock while calling it.
+	Finished func(Score)
+}
+
+// Score is one human life's best moment.
+type Score struct {
+	Name string
+	Mass int
 }
 
 // Arena is the shared world. A tick calls Step to move it forward, and
@@ -131,8 +140,18 @@ func (a *Arena) Leave(p *Player) {
 		return
 	}
 
+	if p.alive {
+		a.finish(p)
+	}
 	a.remove(p)
 	a.humans.Add(-1)
+}
+
+// finish reports a human life that just ended. The caller holds the lock.
+func (a *Arena) finish(p *Player) {
+	if a.config.Finished != nil {
+		a.config.Finished(Score{Name: p.Name, Mass: int(math.Round(p.peakMass))})
+	}
 }
 
 // Respawn brings a player that was eaten back to life.
@@ -309,11 +328,16 @@ func (a *Arena) feed() {
 			if prey != p && prey.alive && p.canEat(prey) {
 				p.mass += prey.mass * 0.8
 				prey.die(a.tick, p.displayName())
+				if !prey.Bot {
+					a.finish(prey)
+				}
 			}
 		})
 
 		if p.Bot {
 			p.mass = min(p.mass, botMaxMass)
+		} else {
+			p.peakMass = max(p.peakMass, p.mass)
 		}
 	}
 }
