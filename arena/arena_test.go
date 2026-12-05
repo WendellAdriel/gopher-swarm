@@ -1,0 +1,228 @@
+package arena
+
+import (
+	"errors"
+	"math"
+	"testing"
+	"time"
+)
+
+const dt = 1.0 / TickRate
+
+func TestAGopherEatsThePelletsItCovers(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	p := join(t, a)
+	place(p, 500, 500, spawnMass)
+	a.pellets = []pellet{{x: 505, y: 500}, {x: 900, y: 900}}
+
+	step(a)
+
+	if p.mass != spawnMass+1 {
+		t.Fatalf("mass = %v, want %v", p.mass, spawnMass+1)
+	}
+	if a.pellets[0].x == 505 && a.pellets[0].y == 500 {
+		t.Fatal("the eaten pellet stayed where it was")
+	}
+	if a.pellets[1] != (pellet{x: 900, y: 900}) {
+		t.Fatal("a pellet out of reach was eaten")
+	}
+}
+
+func TestAGopherNeedsTwentyPercentMoreMassToEatAnother(t *testing.T) {
+	tests := []struct {
+		name      string
+		predator  float64
+		wantEaten bool
+	}{
+		{"just under 1.2x", 11.9, false},
+		{"at 1.2x", 12, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := New(Config{MaxPlayers: 2})
+			a.pellets = nil
+			predator, prey := join(t, a), join(t, a)
+			place(predator, 1000, 1000, tt.predator)
+			place(prey, 1000, 1000, 10)
+
+			step(a)
+
+			if eaten := !prey.alive; eaten != tt.wantEaten {
+				t.Fatalf("prey eaten = %v, want %v", eaten, tt.wantEaten)
+			}
+			if tt.wantEaten && predator.mass != tt.predator+8 {
+				t.Fatalf("predator mass = %v, want %v", predator.mass, tt.predator+8)
+			}
+			if tt.wantEaten && prey.eatenBy != predator.Name {
+				t.Fatalf("eaten by %q, want %q", prey.eatenBy, predator.Name)
+			}
+		})
+	}
+}
+
+func TestGophersStayInsideTheWorld(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	a.pellets = nil
+	p := join(t, a)
+	place(p, WorldSize-20, 1000, spawnMass)
+	p.Steer(0, 1)
+
+	stepBy(a, 1)
+
+	if want := WorldSize - radius(spawnMass); p.x != want {
+		t.Fatalf("x = %v, want clamped to %v", p.x, want)
+	}
+}
+
+func TestBiggerGophersMoveSlower(t *testing.T) {
+	a := New(Config{MaxPlayers: 2})
+	a.pellets = nil
+	small, big := join(t, a), join(t, a)
+	place(small, 1000, 1000, spawnMass)
+	place(big, 1000, 3000, 100)
+	small.Steer(0, 1)
+	big.Steer(0, 1)
+
+	step(a)
+
+	if moved, bigMoved := small.x-1000, big.x-1000; bigMoved <= 0 || bigMoved >= moved {
+		t.Fatalf("small moved %v, big moved %v; want the big one slower but moving", moved, bigMoved)
+	}
+}
+
+func TestStepsKeepTheBotsOnTarget(t *testing.T) {
+	a := New(Config{Bots: 30})
+	a.pellets = nil
+
+	step(a)
+	if got := countBots(a); got != botsAddedPerTick {
+		t.Fatalf("bots after one step = %d, want %d", got, botsAddedPerTick)
+	}
+
+	step(a)
+	if got := countBots(a); got != 30 {
+		t.Fatalf("bots after two steps = %d, want 30", got)
+	}
+
+	bot := anyBot(a)
+	a.mu.Lock()
+	bot.die(a.tick, "test")
+	a.mu.Unlock()
+	for range botRespawnTicks - 1 {
+		step(a)
+	}
+	if bot.alive {
+		t.Fatal("bot respawned too early")
+	}
+	step(a)
+	if !bot.alive {
+		t.Fatal("bot did not respawn after two seconds")
+	}
+}
+
+func TestSwarmBotsLeaveWhenTheyExpire(t *testing.T) {
+	a := New(Config{MaxSwarm: 60})
+	a.pellets = nil
+
+	if got := a.Swarm(); got != swarmSize {
+		t.Fatalf("first swarm released %d, want %d", got, swarmSize)
+	}
+	if got := a.Swarm(); got != 10 {
+		t.Fatalf("second swarm released %d, want the 10 left under the cap", got)
+	}
+
+	bot := anyBot(a)
+	a.mu.Lock()
+	bot.expiresAt = time.Now().Add(-time.Second)
+	a.mu.Unlock()
+	step(a)
+
+	if _, ok := a.players[bot.ID]; ok {
+		t.Fatal("expired swarm bot is still in the arena")
+	}
+	select {
+	case <-bot.done:
+	default:
+		t.Fatal("expired swarm bot's goroutine was not told to stop")
+	}
+	if got := a.Swarm(); got != 1 {
+		t.Fatalf("swarm after one expired released %d, want 1", got)
+	}
+}
+
+func TestJoinRejectsPlayersOverTheLimit(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+
+	first := join(t, a)
+	if _, err := a.Join("second"); !errors.Is(err, ErrFull) {
+		t.Fatalf("second join err = %v, want ErrFull", err)
+	}
+
+	a.Leave(first)
+	if _, err := a.Join("third"); err != nil {
+		t.Fatalf("join after leave: %v", err)
+	}
+}
+
+func TestSteeringIgnoresInvalidInput(t *testing.T) {
+	p := newPlayer(1, "steady", false)
+	p.Steer(1.5, 0.5)
+
+	p.Steer(math.NaN(), 1)
+	p.Steer(2, 3)
+
+	if angle, throttle := p.heading(); float32(angle) != 2 || throttle != 1 {
+		t.Fatalf("heading = (%v, %v), want (2, 1) with the throttle capped", angle, throttle)
+	}
+}
+
+// step advances the world under its lock, as Step does, since bot
+// goroutines may be reading it.
+func step(a *Arena) {
+	stepBy(a, dt)
+}
+
+func stepBy(a *Arena, seconds float64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.advance(seconds)
+}
+
+func join(t *testing.T, a *Arena) *Player {
+	t.Helper()
+
+	p, err := a.Join("gopher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Steer(0, 0)
+
+	return p
+}
+
+func place(p *Player, x, y, mass float64) {
+	p.x, p.y, p.mass = x, y, mass
+}
+
+func countBots(a *Arena) int {
+	count := 0
+	for _, p := range a.players {
+		if p.Bot {
+			count++
+		}
+	}
+
+	return count
+}
+
+func anyBot(a *Arena) *Player {
+	for _, p := range a.players {
+		if p.Bot {
+			return p
+		}
+	}
+
+	return nil
+}
