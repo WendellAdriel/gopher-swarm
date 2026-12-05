@@ -6,6 +6,7 @@ A Laravel for Go application with an Inertia + React + TypeScript + Tailwind fro
 
 - `bootstrap/app.go`: application options (`bootstrap.Options()`), routes, middleware, ticks, and services.
 - `routes/`: route definitions (`web.go`, `api.go`).
+- `arena/`: the game world: the step a tick runs, players, bots, and the spatial grid.
 - `handlers/`: request handler packages organized by resource.
 - `services/`: application services built in `services.New` and accessed via `services.From(ctx)`.
 - `resources/js/pages/`: Inertia React page components.
