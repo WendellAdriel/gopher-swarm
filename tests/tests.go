@@ -16,6 +16,7 @@ import (
 )
 
 var env = map[string]string{
+	"APP_NAME":          "Gopher Swarm",
 	"APP_ENV":           "testing",
 	"APP_DEBUG":         "true",
 	"CACHE_STORE":       "memory",
