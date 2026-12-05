@@ -14,7 +14,11 @@ export default function Game({ socketPath }: Props) {
         const socket = new WebSocket(`${scheme}://${location.host}${socketPath}`);
 
         socket.onopen = () => socket.send('ping');
-        socket.onmessage = (event) => event.data === 'ping' && setStatus('open');
+        socket.onmessage = (event) => {
+            if (event.data === 'ping') {
+                setStatus('open');
+            }
+        };
         socket.onclose = () => setStatus('closed');
 
         return () => socket.close();
