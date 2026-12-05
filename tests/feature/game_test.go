@@ -3,6 +3,9 @@ package feature_test
 import (
 	"testing"
 
+	"go.laravel.com/db"
+
+	"app/leaderboard"
 	"app/tests"
 )
 
@@ -30,4 +33,22 @@ func TestTheGamePageHasIconsAndASocialPreview(t *testing.T) {
 		AssertMeta("twitter:card", "summary_large_image").
 		AssertLink("icon", "/favicon.ico").
 		AssertLink("apple-touch-icon", "/apple-touch-icon.png")
+}
+
+func TestTheLobbyShowsTheSavedHallOfFame(t *testing.T) {
+	client := tests.New(t)
+
+	for _, e := range []leaderboard.Entry{{Name: "Ada", Mass: 40}, {Name: "Linus", Mass: 90}, {Name: "Ada", Mass: 70}, {Name: "Ada", Mass: 30}} {
+		if err := leaderboard.Save(client.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	client.AssertDatabaseHas("scores", db.Values{"name": "Ada", "mass": 70})
+	client.Get("/").
+		AssertOK().
+		AssertProp("hallOfFame.0.name", "Linus").
+		AssertProp("hallOfFame.0.mass", 90.0).
+		AssertProp("hallOfFame.1.name", "Ada").
+		AssertProp("hallOfFame.1.mass", 70.0)
 }

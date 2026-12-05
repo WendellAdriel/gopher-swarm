@@ -3,6 +3,7 @@ package arena
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 )
@@ -354,6 +355,41 @@ func TestPlayersSpawnAwayFromBiggerGophers(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestFinishedLivesReportTheirBestMass(t *testing.T) {
+	var scores []Score
+	a := New(Config{MaxPlayers: 1, Finished: func(s Score) { scores = append(scores, s) }})
+	a.pellets = []pellet{{x: 1000, y: 1000}}
+	human := join(t, a)
+	place(human, 1000, 1000, 60)
+	step(a)
+
+	human.mass = 40
+	bot := newPlayer(a.nextID.Add(1), "", true)
+	a.players[bot.ID] = bot
+	place(bot, 1000, 1000, botMaxMass)
+	step(a)
+	a.Leave(human)
+
+	if want := []Score{{Name: "gopher", Mass: 61}}; !slices.Equal(scores, want) {
+		t.Fatalf("scores = %v, want %v once, from the player's best moment", scores, want)
+	}
+}
+
+func TestLeavingReportsTheLifeInProgress(t *testing.T) {
+	var scores []Score
+	a := New(Config{MaxPlayers: 1, Finished: func(s Score) { scores = append(scores, s) }})
+	a.pellets = nil
+	human := join(t, a)
+	place(human, 1000, 1000, 25)
+	step(a)
+
+	a.Leave(human)
+
+	if want := []Score{{Name: "gopher", Mass: 25}}; !slices.Equal(scores, want) {
+		t.Fatalf("scores = %v, want %v", scores, want)
 	}
 }
 

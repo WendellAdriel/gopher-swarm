@@ -9,6 +9,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
+	"go.laravel.com/db/sqlite"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/web"
 
@@ -28,10 +29,17 @@ var env = map[string]string{
 	"SWARM_MAX_SWARM":   "0",
 }
 
+// New builds a test client whose database is a fresh SQLite database in
+// memory, built by the application's migrations.
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
-	with = append([]laraveltest.Option{laraveltest.Env(env)}, with...)
+	vars := maps.Clone(env)
+	vars["DATABASE_URL"] = "sqlite:storage/testing.sqlite"
+	with = append([]laraveltest.Option{laraveltest.Env(vars), laraveltest.RefreshDatabase}, with...)
 
-	return laraveltest.New(t, bootstrap.Options(), with...)
+	options := bootstrap.Options()
+	options.Drivers = append(options.Drivers, sqlite.Driver)
+
+	return laraveltest.New(t, options, with...)
 }
 
 // Server runs the application on a real listener, for clients such as
