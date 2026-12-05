@@ -12,6 +12,9 @@ import (
 
 const maxNameLength = 16
 
+// AnonymousName is shown for players who pick no name or an offensive one.
+const AnonymousName = "Anonymous gopher"
+
 // Player is one gopher in the arena. Its goroutine steers it and the arena's
 // step moves it, so position and mass are guarded by the arena's lock while
 // steering is a lock-free atomic.
@@ -145,7 +148,7 @@ func cleanName(name string) string {
 	}
 
 	if name == "" || isOffensive(name) {
-		return "Anonymous gopher"
+		return AnonymousName
 	}
 
 	return name

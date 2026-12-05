@@ -4,19 +4,28 @@ package leaderboard
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+
+	"app/arena"
 )
 
-// Size is how many scores the board shows.
-const Size = 10
-
-// anonymous is the name players get when they pick none or an offensive one.
-const anonymous = "Anonymous gopher"
+const (
+	// Size is how many scores the board shows.
+	Size = 10
+	// loadWait is how long the lobby waits for the saved scores before
+	// showing what this process has, so a sleeping or stuck database never
+	// holds up the page.
+	loadWait = 2 * time.Second
+	// loadTimeout leaves room for a sleeping database to wake up.
+	loadTimeout = 10 * time.Second
+)
 
 // Entry is one player's best score.
 type Entry struct {
@@ -30,6 +39,9 @@ type Board struct {
 	mu      sync.Mutex
 	entries []Entry
 	loaded  bool
+	// loading is closed when the load in progress finishes, and nil when
+	// none is running.
+	loading chan struct{}
 }
 
 // New returns an empty board.
@@ -40,7 +52,7 @@ func New() *Board {
 // Record puts a finished life's score on the board when it beats the last
 // place, and reports whether it did, so the caller knows to save it.
 func (b *Board) Record(e Entry) bool {
-	if e.Name == anonymous || e.Mass <= 0 {
+	if e.Name == arena.AnonymousName || e.Mass <= 0 {
 		return false
 	}
 
@@ -50,34 +62,64 @@ func (b *Board) Record(e Entry) bool {
 	return b.add(e)
 }
 
-// Top returns the board, best first. The first call reads the saved scores,
-// so the board survives deploys; when the database can't be reached, the
-// board shows what this process has seen and tries again next time.
+// Top returns the board, best first. Until the saved scores have loaded, it
+// starts one load and waits up to loadWait for it, so the board survives
+// deploys without letting the database slow the lobby down.
 func (b *Board) Top(ctx context.Context) []Entry {
-	b.mu.Lock()
-	loaded := b.loaded
-	b.mu.Unlock()
-
-	if !loaded && config.From(ctx).Database.URL != "" {
-		saved, err := db.Table("scores").Select("name", "mass").OrderByDesc("mass").Limit(Size).Get[Entry](ctx)
-		if err != nil {
-			slog.WarnContext(ctx, "The leaderboard couldn't be loaded.", "error", err)
+	if done := b.load(ctx); done != nil {
+		select {
+		case <-done:
+		case <-time.After(loadWait):
+		case <-ctx.Done():
 		}
-
-		b.mu.Lock()
-		if err == nil {
-			for _, e := range saved {
-				b.add(e)
-			}
-			b.loaded = true
-		}
-		b.mu.Unlock()
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	return slices.Clone(b.entries)
+}
+
+// load reads the saved scores in the background the first time, merging
+// them with the scores this process has seen. It returns a channel that
+// closes when the load finishes, or nil when there is nothing to wait for.
+// A failed load is logged and tried again on the next call.
+func (b *Board) load(ctx context.Context) <-chan struct{} {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.loaded || config.From(ctx).Database.URL == "" {
+		return nil
+	}
+	if b.loading != nil {
+		return b.loading
+	}
+
+	done := make(chan struct{})
+	b.loading = done
+	go func() {
+		defer close(done)
+
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), loadTimeout)
+		defer cancel()
+		saved, err := db.Table("scores").Select("name", "mass").OrderByDesc("mass").Limit(Size).Get[Entry](ctx)
+
+		b.mu.Lock()
+		defer b.mu.Unlock()
+
+		b.loading = nil
+		if err != nil {
+			slog.WarnContext(ctx, "The leaderboard couldn't be loaded.", "error", err)
+
+			return
+		}
+		for _, e := range saved {
+			b.add(e)
+		}
+		b.loaded = true
+	}()
+
+	return done
 }
 
 // Save stores e, keeping each name's best score when the name is already saved.
@@ -88,7 +130,11 @@ func Save(ctx context.Context, e Entry) error {
 		db.Values{"mass": db.Raw("case when ? > scores.mass then ? else scores.mass end", db.Excluded("mass"), db.Excluded("mass"))},
 	)
 
-	return err
+	if err != nil {
+		return fmt.Errorf("leaderboard: save score: %w", err)
+	}
+
+	return nil
 }
 
 // add merges e into the board. The caller holds the lock.
