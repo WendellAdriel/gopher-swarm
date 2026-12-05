@@ -2,6 +2,7 @@ package feature_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,38 @@ func TestTheSocketTurnsPlayersAwayWhenTheArenaIsFull(t *testing.T) {
 
 	if status := websocket.CloseStatus(err); status != websocket.StatusTryAgainLater {
 		t.Fatalf("close status = %v (%v), want StatusTryAgainLater", status, err)
+	}
+}
+
+func TestOneAddressCannotHoldMoreSocketsThanItsShare(t *testing.T) {
+	server, _ := tests.Server(t, map[string]string{"SWARM_MAX_PER_IP": "1"})
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/ws"
+
+	first, _, err := websocket.Dial(t.Context(), url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, response, err := websocket.Dial(t.Context(), url, nil)
+	if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second socket from one address: err = %v, response = %v, want 429", err, response)
+	}
+
+	if err := first.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		again, _, err := websocket.Dial(t.Context(), url, nil)
+		if err == nil {
+			_ = again.CloseNow()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the address never got its socket back after closing it: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

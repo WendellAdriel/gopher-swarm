@@ -371,6 +371,33 @@ func TestJoinRejectsPlayersOverTheLimit(t *testing.T) {
 	}
 }
 
+func TestOffensiveNamesBecomeAnonymous(t *testing.T) {
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"Wendell", "Wendell"},
+		{"  Ada\x00 ", "Ada"},
+		{"", "Anonymous gopher"},
+		{"FUCK", "Anonymous gopher"},
+		{"sh1t lord", "Anonymous gopher"},
+		{"n.a.z.i", "Anonymous gopher"},
+		{"big ass", "Anonymous gopher"},
+		{"Cass", "Cass"},
+		{"Peacock", "Peacock"},
+		{"Scunthorpe", "Scunthorpe"},
+		{"Glass Assassin", "Glass Assassin"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newPlayer(1, tt.name, false).Name; got != tt.want {
+				t.Fatalf("name %q became %q, want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSteeringIgnoresInvalidInput(t *testing.T) {
 	p := newPlayer(1, "steady", false)
 	p.Steer(1.5, 0.5)
