@@ -16,8 +16,8 @@ Eat pellets and smaller gophers, avoid the bigger ones, and press **Release the 
 - **A goroutine per gopher.**
   - Every bot runs its own goroutine. A few times a second it looks around under a read lock and decides to flee, hunt, graze or wander.
   - Every human gets a goroutine that wakes after each step, renders that player's view into a binary frame, and writes it to the socket. A slow browser misses frames; it never holds up the tick.
-- **A raw WebSocket on the hot path.** `/ws` is a standard `http.Handler` (using [`coder/websocket`](https://github.com/coder/websocket)) mounted with `route.Handle`. Frames are little-endian, fixed-point binary, about 2 KB each, and the layout is documented in [`arena/frame.go`](arena/frame.go). Laravel's Reverb speaks the Pusher protocol and rate-limits client messages, which suits presence and app events, not 20 position updates a second per player.
-- **A thin browser.** The React page decodes frames, interpolates between the last two, and draws them on a canvas.
+- **A raw WebSocket on the hot path.** `/ws` is a Laravel handler that reads the visitor's IP, then hands the connection to [`coder/websocket`](https://github.com/coder/websocket) through `web.WrapHandler`. The player's goroutine is the socket's only writer, so each socket reuses one read buffer and one write deadline. Frames are little-endian, fixed-point binary, about 2 KB each, and the layout is documented in [`arena/frame.go`](arena/frame.go). Laravel's Reverb speaks the Pusher protocol and rate-limits client messages, which suits presence and app events, not 20 position updates a second per player.
+- **A thin browser.** The React page decodes frames, interpolates between the last two, and draws them on a canvas. It skips gophers off screen and caps the canvas at 2× pixel density, past which phones paint far more pixels for no visible gain.
 
 ## Difficulty
 
@@ -29,6 +29,15 @@ Bots are tuned so a new player has a fair start:
 - Bots don't chase human players under 30 mass. They still eat one that bumps into them.
 
 On the live arena, a scripted player that runs from bigger gophers and chases food dies about once a minute, with a median life of 26 seconds. A player steering at random dies about 5 times a minute.
+
+## Sharing a score
+
+When a gopher is eaten, the browser draws a 1200×630 score card with the player's name, best mass, time survived and who ate them. Players can download it or copy it straight into a post. The server only adds the player's shown name to the welcome message, so the card matches what everyone else saw.
+
+## Fair play
+
+- **A few games per address.** Each IP address may have 20 games open at once (`SWARM_MAX_PER_IP`), so one script can't fill the arena. A refused browser is told why when its socket closes.
+- **No offensive names.** Names that read as slurs or profanity become "Anonymous gopher". The filter sees through lookalike characters and spaced-out letters, as in "sh1t" or "f u c k", and checks word by word, so "Push It" and "Scunthorpe" are fine.
 
 ## Benchmarks
 
