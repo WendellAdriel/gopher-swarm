@@ -16,7 +16,7 @@ Eat pellets and smaller gophers, avoid the bigger ones, and press **Release the 
 - **A raw WebSocket on the hot path.** `/ws` is a standard `http.Handler` (using [`coder/websocket`](https://github.com/coder/websocket)) mounted with `route.Handle`. Frames are little-endian, fixed-point binary, about 2 KB each, and the layout is documented in [`arena/frame.go`](arena/frame.go). Laravel's Reverb speaks the Pusher protocol and rate-limits client messages, which suits presence and app events, not 20 position updates a second per player.
 - **A thin browser.** The React page decodes frames, interpolates between the last two, and draws them on a canvas.
 
-Measured locally on 2 vCPUs with 300 bots and 100 connected players steering constantly: about 37 MB RSS, 15% of one CPU, a 185 µs step, a steady 20 Hz tick and about 3.8 MB/s of frames.
+Measured on the live Laravel Cloud instance (`flex-512mb`, 2 vCPUs) with 300 bots and 150 connected players steering constantly: 609 goroutines, about 41 MB RSS, 18% of one CPU, a 192 µs step, a 19 to 20 Hz tick and about 5.9 MB/s of frames. Idle, with only the bots, it uses 310 goroutines and about 26 MB RSS.
 
 ## Running locally
 
