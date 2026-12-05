@@ -226,6 +226,27 @@ func TestBotsIgnoreGophersEatenThisStep(t *testing.T) {
 	}
 }
 
+func TestNewlySpawnedGophersCannotBeEaten(t *testing.T) {
+	a := New(Config{MaxPlayers: 2})
+	a.pellets = nil
+	predator, prey := join(t, a), join(t, a)
+	place(predator, 1000, 1000, 50)
+	prey.x, prey.y = 1000, 1000
+
+	step(a)
+
+	if !prey.alive {
+		t.Fatal("a gopher was eaten during its spawn protection")
+	}
+
+	prey.protectedUntil = time.Now().Add(-time.Millisecond)
+	step(a)
+
+	if prey.alive {
+		t.Fatal("a gopher stayed uneatable after its spawn protection")
+	}
+}
+
 func TestJoinRejectsPlayersOverTheLimit(t *testing.T) {
 	a := New(Config{MaxPlayers: 1})
 
@@ -279,6 +300,7 @@ func join(t *testing.T, a *Arena) *Player {
 
 func place(p *Player, x, y, mass float64) {
 	p.x, p.y, p.mass = x, y, mass
+	p.protectedUntil = time.Time{}
 }
 
 func countBots(a *Arena) int {

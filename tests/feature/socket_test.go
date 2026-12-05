@@ -41,6 +41,20 @@ func TestAPlayerJoinsSteersAndLeavesOverTheSocket(t *testing.T) {
 		t.Fatalf("after a step got %v message starting %v, want a binary state frame", kind, frame[:min(len(frame), 1)])
 	}
 
+	if err := arena.Measure(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if stats := readUntil(t, conn, "stats"); stats["players"] != 1.0 {
+		t.Fatalf("stats players = %v, want 1", stats["players"])
+	}
+
+	send(t, conn, map[string]any{"type": "swarm"})
+	send(t, conn, map[string]any{"type": "swarm"})
+	send(t, conn, map[string]any{"type": "steer", "angle": 1, "throttle": 1})
+	if swarm := readUntil(t, conn, "swarm"); swarm["released"] != 0.0 {
+		t.Fatalf("swarm released %v, want 0 with no swarm allowed in tests", swarm["released"])
+	}
+
 	if err := conn.Close(websocket.StatusNormalClosure, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -74,6 +88,59 @@ func TestTheSocketTurnsPlayersAwayWhenTheArenaIsFull(t *testing.T) {
 
 	if status := websocket.CloseStatus(err); status != websocket.StatusTryAgainLater {
 		t.Fatalf("close status = %v (%v), want StatusTryAgainLater", status, err)
+	}
+}
+
+func TestAMalformedJoinNeverEntersTheArena(t *testing.T) {
+	server, app := tests.Server(t, nil)
+	arena := services.From(app.Context(t.Context())).Arena
+
+	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http")+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseNow() }()
+
+	if err := conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"join","name":"x","angle":"oops"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = conn.Read(t.Context())
+
+	if status := websocket.CloseStatus(err); status != websocket.StatusInvalidFramePayloadData {
+		t.Fatalf("close status = %v (%v), want StatusInvalidFramePayloadData", status, err)
+	}
+	if err := arena.Measure(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if players := arena.Stats().Players; players != 0 {
+		t.Fatalf("players = %d after a malformed join, want 0", players)
+	}
+}
+
+// readUntil skips frames and other messages until one of the given type
+// arrives, so a single swarm reply proves the cooldown dropped the second.
+func readUntil(t *testing.T, conn *websocket.Conn, kind string) map[string]any {
+	t.Helper()
+
+	for {
+		messageKind, data, err := conn.Read(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if messageKind != websocket.MessageText {
+			continue
+		}
+
+		var message map[string]any
+		if err := json.Unmarshal(data, &message); err != nil {
+			t.Fatal(err)
+		}
+		if message["type"] == kind {
+			return message
+		}
+		if message["type"] == "swarm" {
+			t.Fatalf("got an unexpected second swarm reply while waiting for %q", kind)
+		}
 	}
 }
 

@@ -85,6 +85,28 @@ func TestAnEatenPlayersFrameHasNoRadius(t *testing.T) {
 	}
 }
 
+func TestAFullViewStillShowsThePlayer(t *testing.T) {
+	a := New(Config{MaxPlayers: 1})
+	a.pellets = nil
+	me := join(t, a)
+	place(me, 2000, 2000, spawnMass)
+	for range maxFrameGophers + 100 {
+		bot := newPlayer(a.nextID.Add(1), "", true)
+		place(bot, 1300+float64(bot.ID%100), 1300, spawnMass)
+		a.players[bot.ID] = bot
+	}
+	a.index()
+
+	got := decode(t, a.frame(me, nil))
+
+	if len(got.gophers) != maxFrameGophers {
+		t.Fatalf("gophers = %d, want the cap of %d", len(got.gophers), maxFrameGophers)
+	}
+	if !got.gophers[0].self {
+		t.Fatal("the player's own gopher was dropped from a full view")
+	}
+}
+
 func decode(t *testing.T, frame []byte) decodedFrame {
 	t.Helper()
 

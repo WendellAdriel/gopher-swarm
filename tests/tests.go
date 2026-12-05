@@ -24,6 +24,7 @@ var env = map[string]string{
 	"QUEUE_CONNECTION":  "sync",
 	"SESSION_DRIVER":    "memory",
 	"SWARM_BOTS":        "0",
+	"SWARM_MAX_SWARM":   "0",
 }
 
 func New(t testing.TB, with ...laraveltest.Option) *laraveltest.Client {
