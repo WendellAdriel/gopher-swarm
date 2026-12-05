@@ -26,7 +26,14 @@ const (
 	swarmSize        = 50
 	swarmLifetime    = time.Minute
 	swarmCooldown    = 5 * time.Second
-	spawnProtection  = 3 * time.Second
+	spawnProtection  = 5 * time.Second
+
+	// botMaxMass keeps bots beatable: past it they stop growing, so humans can always outgrow them...
+	botMaxMass        = 150.0
+	safeSpawnDistance = 600.0
+	// newcomerMass is the size below which bots don't chase human players.
+	newcomerMass    = 30.0
+	spawnCandidates = 12
 )
 
 // ErrFull is returned by Join when the arena already holds its maximum number
@@ -99,6 +106,7 @@ func (a *Arena) Join(name string) (*Player, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
+	p.x, p.y = a.safeSpot()
 	a.players[p.ID] = p
 
 	return p, nil
@@ -124,7 +132,36 @@ func (a *Arena) Respawn(p *Player) {
 
 	if !p.alive {
 		p.spawn()
+		p.x, p.y = a.safeSpot()
 	}
+}
+
+// safeSpot picks a spawn point with no bigger gopher nearby, or the most
+// distant candidate when the world is too crowded for one. The caller holds the
+// lock.
+func (a *Arena) safeSpot() (float64, float64) {
+	bestX, bestY, bestGap := 0.0, 0.0, -1.0
+
+	for range spawnCandidates {
+		x := 100 + rand.Float64()*(WorldSize-200)
+		y := 100 + rand.Float64()*(WorldSize-200)
+
+		gap := safeSpawnDistance
+		a.grid.near(x, y, safeSpawnDistance, func(other *Player) {
+			if other.alive && other.mass > spawnMass {
+				gap = min(gap, distance(x, y, other.x, other.y))
+			}
+		})
+
+		if gap >= safeSpawnDistance {
+			return x, y
+		}
+		if gap > bestGap {
+			bestX, bestY, bestGap = x, y, gap
+		}
+	}
+
+	return bestX, bestY
 }
 
 // Close stops every bot goroutine and every player's stream.
@@ -264,6 +301,10 @@ func (a *Arena) feed() {
 				prey.die(a.tick, p.displayName())
 			}
 		})
+
+		if p.Bot {
+			p.mass = min(p.mass, botMaxMass)
+		}
 	}
 }
 
