@@ -26,6 +26,7 @@ const (
 	swarmSize        = 50
 	swarmLifetime    = time.Minute
 	swarmCooldown    = 5 * time.Second
+	spawnProtection  = 3 * time.Second
 )
 
 // ErrFull is returned by Join when the arena already holds its maximum number
@@ -76,6 +77,7 @@ func New(config Config) *Arena {
 		players: make(map[uint32]*Player),
 		pellets: make([]pellet, pellets),
 	}
+	a.meter.measuredAt, a.meter.cpuTime = a.started, processCPUTime()
 
 	for i := range a.pellets {
 		a.pellets[i] = randomPellet()

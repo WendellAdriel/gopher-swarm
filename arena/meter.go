@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"runtime"
 	"slices"
@@ -60,19 +61,11 @@ func (m *meter) step(took time.Duration) {
 	m.stepNanos.Add(took.Nanoseconds())
 }
 
-func (m *meter) sent(bytes int) {
-	m.frames.Add(1)
-	m.bytes.Add(int64(bytes))
-}
-
 // Measure refreshes the stats. A tick runs it once a second, so reading the
 // runtime's memory stats costs the same however many players are connected.
 func (a *Arena) Measure(context.Context) error {
 	now := time.Now()
-	elapsed := now.Sub(a.meter.measuredAt).Seconds()
-	if a.meter.measuredAt.IsZero() {
-		elapsed = now.Sub(a.started).Seconds()
-	}
+	elapsed := max(now.Sub(a.meter.measuredAt).Seconds(), time.Millisecond.Seconds())
 
 	var memory runtime.MemStats
 	runtime.ReadMemStats(&memory)
@@ -102,7 +95,7 @@ func (a *Arena) Measure(context.Context) error {
 		Stats
 	}{"stats", stats})
 	if err != nil {
-		return err
+		return fmt.Errorf("arena: encode stats: %w", err)
 	}
 
 	a.meter.measuredAt, a.meter.cpuTime = now, cpuTime

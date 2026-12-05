@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/coder/websocket"
@@ -11,9 +12,12 @@ import (
 
 const (
 	maxMessageBytes = 512
-	joinTimeout     = 15 * time.Second
+	joinTimeout     = 5 * time.Second
 	writeTimeout    = 5 * time.Second
 )
+
+// errBadMessage ends a connection that sent something other than a JSON text message.
+var errBadMessage = errors.New("arena: the client sent a malformed message")
 
 // message is what a browser sends: a join with the player's name first, then
 // steering, respawns, and swarm releases.
@@ -61,7 +65,7 @@ func readJoin(ctx context.Context, conn *websocket.Conn) (message, error) {
 		return join, err
 	}
 	if join.Type != "join" {
-		return join, conn.Close(websocket.StatusPolicyViolation, "join first")
+		return join, errors.Join(errBadMessage, conn.Close(websocket.StatusPolicyViolation, "join first"))
 	}
 
 	return join, nil
@@ -88,7 +92,7 @@ func (a *Arena) listen(ctx context.Context, conn *websocket.Conn, p *Player) err
 			}
 			swarmedAt = time.Now()
 
-			if err := writeJSON(ctx, conn, map[string]any{"type": "swarm", "released": a.Swarm()}); err != nil {
+			if err := a.writeJSON(ctx, conn, map[string]any{"type": "swarm", "released": a.Swarm()}); err != nil {
 				return err
 			}
 		}
@@ -102,12 +106,12 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 	defer func() { _ = conn.CloseNow() }()
 
 	welcome := map[string]any{"type": "welcome", "id": p.ID, "world": WorldSize, "tickRate": TickRate}
-	if err := writeJSON(ctx, conn, welcome); err != nil {
+	if err := a.writeJSON(ctx, conn, welcome); err != nil {
 		return
 	}
 
-	meter := time.NewTicker(time.Second)
-	defer meter.Stop()
+	statsTicker := time.NewTicker(time.Second)
+	defer statsTicker.Stop()
 
 	var frame []byte
 	wasAlive := true
@@ -118,8 +122,8 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 			return
 		case <-p.done:
 			return
-		case <-meter.C:
-			if stats := a.statsMessage(); stats != nil && write(ctx, conn, websocket.MessageText, stats) != nil {
+		case <-statsTicker.C:
+			if stats := a.statsMessage(); stats != nil && a.write(ctx, conn, websocket.MessageText, stats) != nil {
 				return
 			}
 		case <-p.wake:
@@ -128,12 +132,12 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 			alive, eatenBy := p.alive, p.eatenBy
 			a.mu.RUnlock()
 
-			if write(ctx, conn, websocket.MessageBinary, frame) != nil {
+			if a.write(ctx, conn, websocket.MessageBinary, frame) != nil {
 				return
 			}
-			a.meter.sent(len(frame))
+			a.meter.frames.Add(1)
 
-			if wasAlive && !alive && writeJSON(ctx, conn, map[string]any{"type": "eaten", "by": eatenBy}) != nil {
+			if wasAlive && !alive && a.writeJSON(ctx, conn, map[string]any{"type": "eaten", "by": eatenBy}) != nil {
 				return
 			}
 			wasAlive = alive
@@ -147,27 +151,33 @@ func readMessage(ctx context.Context, conn *websocket.Conn, into *message) error
 		return err
 	}
 	if kind != websocket.MessageText {
-		return conn.Close(websocket.StatusUnsupportedData, "send JSON text messages")
+		return errors.Join(errBadMessage, conn.Close(websocket.StatusUnsupportedData, "send JSON text messages"))
 	}
 	if err := json.Unmarshal(data, into); err != nil {
-		return conn.Close(websocket.StatusInvalidFramePayloadData, "send JSON text messages")
+		return errors.Join(errBadMessage, conn.Close(websocket.StatusInvalidFramePayloadData, "send JSON text messages"))
 	}
 
 	return nil
 }
 
-func writeJSON(ctx context.Context, conn *websocket.Conn, value any) error {
+func (a *Arena) writeJSON(ctx context.Context, conn *websocket.Conn, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return fmt.Errorf("arena: encode message: %w", err)
 	}
 
-	return write(ctx, conn, websocket.MessageText, data)
+	return a.write(ctx, conn, websocket.MessageText, data)
 }
 
-func write(ctx context.Context, conn *websocket.Conn, kind websocket.MessageType, data []byte) error {
+// write sends one message with a deadline and counts its bytes for the meter.
+func (a *Arena) write(ctx context.Context, conn *websocket.Conn, kind websocket.MessageType, data []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 
-	return conn.Write(ctx, kind, data)
+	if err := conn.Write(ctx, kind, data); err != nil {
+		return err
+	}
+	a.meter.bytes.Add(int64(len(data)))
+
+	return nil
 }

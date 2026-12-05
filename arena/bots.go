@@ -65,7 +65,7 @@ func (a *Arena) flee(bot *Player) (float64, bool) {
 }
 
 func (a *Arena) hunt(bot *Player) (float64, bool) {
-	prey := a.nearestGopher(bot, func(other *Player) bool { return bot.mass >= other.mass*1.2 })
+	prey := a.nearestGopher(bot, func(other *Player) bool { return !other.isProtected() && bot.mass >= other.mass*1.2 })
 	if prey == nil {
 		return 0, false
 	}

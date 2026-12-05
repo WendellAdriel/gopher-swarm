@@ -44,15 +44,19 @@ func (a *Arena) frame(p *Player, buf []byte) []byte {
 	counts := len(buf)
 	buf = append(buf, 0, 0, 0, 0)
 
-	gophers := 0
+	var gophers uint16
+	if p.alive {
+		buf = appendGopher(buf, p, true)
+		gophers++
+	}
 	a.grid.within(p.x-view, p.y-view, p.x+view, p.y+view, func(e entry[*Player]) {
-		if e.value.alive && gophers < maxFrameGophers {
-			buf = appendGopher(buf, e.value, e.value == p)
+		if e.value != p && e.value.alive && gophers < maxFrameGophers {
+			buf = appendGopher(buf, e.value, false)
 			gophers++
 		}
 	})
 
-	pellets := 0
+	var pellets uint16
 	a.pelletGrid.within(p.x-view, p.y-view, p.x+view, p.y+view, func(e entry[int]) {
 		if pellets < maxFramePellets {
 			pel := a.pellets[e.value]
@@ -61,8 +65,8 @@ func (a *Arena) frame(p *Player, buf []byte) []byte {
 		}
 	})
 
-	binary.LittleEndian.PutUint16(buf[counts:], uint16(gophers))
-	binary.LittleEndian.PutUint16(buf[counts+2:], uint16(pellets))
+	binary.LittleEndian.PutUint16(buf[counts:], gophers)
+	binary.LittleEndian.PutUint16(buf[counts+2:], pellets)
 
 	return buf
 }

@@ -23,9 +23,11 @@ type Player struct {
 
 	x, y, mass float64
 	alive      bool
-	diedAt     uint32
-	eatenBy    string
-	expiresAt  time.Time
+	// protectedUntil keeps a fresh spawn from being eaten before its player can react...
+	protectedUntil time.Time
+	diedAt         uint32
+	eatenBy        string
+	expiresAt      time.Time
 
 	steering atomic.Uint64
 	wake     chan struct{}
@@ -69,6 +71,7 @@ func (p *Player) spawn() {
 	p.mass = spawnMass
 	p.alive = true
 	p.eatenBy = ""
+	p.protectedUntil = time.Now().Add(spawnProtection)
 }
 
 func (p *Player) die(tick uint32, eatenBy string) {
@@ -100,7 +103,11 @@ func (p *Player) speed() float64 {
 }
 
 func (p *Player) canEat(prey *Player) bool {
-	return p.mass >= prey.mass*1.2 && distance(p.x, p.y, prey.x, prey.y) < p.radius()-prey.radius()*0.3
+	return !prey.isProtected() && p.mass >= prey.mass*1.2 && distance(p.x, p.y, prey.x, prey.y) < p.radius()-prey.radius()*0.3
+}
+
+func (p *Player) isProtected() bool {
+	return time.Now().Before(p.protectedUntil)
 }
 
 func (p *Player) displayName() string {
