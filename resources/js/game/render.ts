@@ -1,131 +1,157 @@
 import type { Frame, Gopher } from './protocol';
 
-const worldSize = 4000;
-const tickMs = 50;
-const viewBase = 800;
-const viewPerRadius = 3;
+export interface World {
+    size: number;
+    tickRate: number;
+    viewBase: number;
+    viewPerRadius: number;
+}
+
+/** The two latest frames, indexed and ordered once per frame rather than on every paint. */
+export interface Scene {
+    previous: Map<number, Gopher>;
+    current: Frame;
+    previousCamera: { x: number; y: number };
+    ordered: Gopher[];
+}
+
 const gridSpacing = 100;
 const pelletRadius = 5;
+const pelletColors = Array.from({ length: 256 }, (_, value) => hue(value, 70, 62));
 
-interface Point {
-    x: number;
-    y: number;
+export function prepareScene(previous: Frame | null, current: Frame): Scene {
+    return {
+        previous: new Map(previous?.gophers.map((gopher) => [gopher.id, gopher])),
+        current,
+        previousCamera: { x: previous?.cameraX ?? current.cameraX, y: previous?.cameraY ?? current.cameraY },
+        ordered: [...current.gophers].sort((a, b) => Number(a.self) - Number(b.self) || a.r - b.r),
+    };
 }
 
 /**
  * Draws the world between the previous and current frames, one tick behind
  * the server, so gophers glide instead of jumping 20 times a second.
  */
-export function drawWorld(ctx: CanvasRenderingContext2D, previous: Frame | null, current: Frame, now: number) {
-    const { width, height } = ctx.canvas;
-    const progress = Math.min(Math.max((now - current.receivedAt) / tickMs, 0), 1);
-    const before = new Map(previous?.gophers.map((gopher) => [gopher.id, gopher]));
+export function drawWorld(ctx: CanvasRenderingContext2D, world: World, scene: Scene, now: number) {
+    const { current } = scene;
+    const ratio = devicePixelRatio;
+    const width = ctx.canvas.width / ratio;
+    const height = ctx.canvas.height / ratio;
+    const progress = Math.min(Math.max((now - current.receivedAt) / (1000 / world.tickRate), 0), 1);
 
-    const camera = {
-        x: lerp(previous?.cameraX ?? current.cameraX, current.cameraX, progress),
-        y: lerp(previous?.cameraY ?? current.cameraY, current.cameraY, progress),
-    };
-    const view = viewBase + current.selfRadius * viewPerRadius;
+    const cameraX = lerp(scene.previousCamera.x, current.cameraX, progress);
+    const cameraY = lerp(scene.previousCamera.y, current.cameraY, progress);
+    const view = world.viewBase + current.selfRadius * world.viewPerRadius;
     const scale = Math.max(width, height) / (2 * view);
-    const toScreen = (x: number, y: number): Point => ({
-        x: (x - camera.x) * scale + width / 2,
-        y: (y - camera.y) * scale + height / 2,
-    });
+    const screenX = (x: number) => (x - cameraX) * scale + width / 2;
+    const screenY = (y: number) => (y - cameraY) * scale + height / 2;
 
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = '#0b1020';
     ctx.fillRect(0, 0, width, height);
-    drawGrid(ctx, camera, scale, toScreen);
+    drawGrid(ctx, world.size, cameraX, cameraY, width, height, scale, screenX, screenY);
 
     for (const pellet of current.pellets) {
-        const at = toScreen(pellet.x, pellet.y);
-        circle(ctx, at, pelletRadius * scale, hue(pellet.hue, 70, 62));
+        circle(ctx, screenX(pellet.x), screenY(pellet.y), pelletRadius * scale, pelletColors[pellet.hue]);
     }
 
-    const gophers = [...current.gophers].sort((a, b) => Number(a.self) - Number(b.self) || a.r - b.r);
-    for (const gopher of gophers) {
-        const last = before.get(gopher.id) ?? gopher;
-        const x = lerp(last.x, gopher.x, progress);
-        const y = lerp(last.y, gopher.y, progress);
-        const facing = Math.atan2(gopher.y - last.y, gopher.x - last.x);
-        drawGopher(ctx, gopher, toScreen(x, y), lerp(last.r, gopher.r, progress) * scale, facing);
+    for (const gopher of scene.ordered) {
+        const last = scene.previous.get(gopher.id) ?? gopher;
+        const dx = gopher.x - last.x;
+        const dy = gopher.y - last.y;
+        const moving = dx !== 0 || dy !== 0;
+        drawGopher(
+            ctx,
+            gopher,
+            screenX(lerp(last.x, gopher.x, progress)),
+            screenY(lerp(last.y, gopher.y, progress)),
+            lerp(last.r, gopher.r, progress) * scale,
+            moving ? Math.cos(Math.atan2(dy, dx)) : 0,
+            moving ? Math.sin(Math.atan2(dy, dx)) : 0,
+        );
     }
 }
 
 function drawGrid(
     ctx: CanvasRenderingContext2D,
-    camera: Point,
+    size: number,
+    cameraX: number,
+    cameraY: number,
+    width: number,
+    height: number,
     scale: number,
-    toScreen: (x: number, y: number) => Point,
+    screenX: (x: number) => number,
+    screenY: (y: number) => number,
 ) {
-    const { width, height } = ctx.canvas;
     const halfWidth = width / 2 / scale;
     const halfHeight = height / 2 / scale;
-    const left = Math.max(0, Math.floor((camera.x - halfWidth) / gridSpacing) * gridSpacing);
-    const right = Math.min(worldSize, camera.x + halfWidth);
-    const top = Math.max(0, Math.floor((camera.y - halfHeight) / gridSpacing) * gridSpacing);
-    const bottom = Math.min(worldSize, camera.y + halfHeight);
+    const left = Math.max(0, Math.floor((cameraX - halfWidth) / gridSpacing) * gridSpacing);
+    const right = Math.min(size, cameraX + halfWidth);
+    const top = Math.max(0, Math.floor((cameraY - halfHeight) / gridSpacing) * gridSpacing);
+    const bottom = Math.min(size, cameraY + halfHeight);
 
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = left; x <= right; x += gridSpacing) {
-        const from = toScreen(x, top);
-        const to = toScreen(x, bottom);
-        ctx.moveTo(from.x, from.y);
-        ctx.lineTo(to.x, to.y);
+        ctx.moveTo(screenX(x), screenY(top));
+        ctx.lineTo(screenX(x), screenY(bottom));
     }
     for (let y = top; y <= bottom; y += gridSpacing) {
-        const from = toScreen(left, y);
-        const to = toScreen(right, y);
-        ctx.moveTo(from.x, from.y);
-        ctx.lineTo(to.x, to.y);
+        ctx.moveTo(screenX(left), screenY(y));
+        ctx.lineTo(screenX(right), screenY(y));
     }
     ctx.stroke();
 
-    const corner = toScreen(0, 0);
     ctx.strokeStyle = 'rgba(0, 173, 216, 0.6)';
     ctx.lineWidth = 3;
-    ctx.strokeRect(corner.x, corner.y, worldSize * scale, worldSize * scale);
+    ctx.strokeRect(screenX(0), screenY(0), size * scale, size * scale);
 }
 
-function drawGopher(ctx: CanvasRenderingContext2D, gopher: Gopher, at: Point, radius: number, facing: number) {
-    const body = hue(gopher.hue, 65, 62);
+function drawGopher(
+    ctx: CanvasRenderingContext2D,
+    gopher: Gopher,
+    x: number,
+    y: number,
+    radius: number,
+    lookX: number,
+    lookY: number,
+) {
     const outline = hue(gopher.hue, 55, 38);
-    const look = Number.isNaN(facing) ? { x: 0, y: 0 } : { x: Math.cos(facing), y: Math.sin(facing) };
 
-    for (const side of [-1, 1]) {
-        circle(ctx, { x: at.x + side * radius * 0.62, y: at.y - radius * 0.72 }, radius * 0.26, outline);
-    }
+    circle(ctx, x - radius * 0.62, y - radius * 0.72, radius * 0.26, outline);
+    circle(ctx, x + radius * 0.62, y - radius * 0.72, radius * 0.26, outline);
 
-    circle(ctx, at, radius, body);
+    circle(ctx, x, y, radius, hue(gopher.hue, 65, 62));
     ctx.strokeStyle = gopher.self ? '#ffffff' : outline;
     ctx.lineWidth = gopher.self ? Math.max(2, radius * 0.08) : Math.max(1, radius * 0.05);
     ctx.stroke();
 
     for (const side of [-1, 1]) {
-        const eye = { x: at.x + side * radius * 0.34, y: at.y - radius * 0.18 };
-        circle(ctx, eye, radius * 0.27, '#ffffff');
-        circle(ctx, { x: eye.x + look.x * radius * 0.1, y: eye.y + look.y * radius * 0.1 }, radius * 0.11, '#0f172a');
+        const eyeX = x + side * radius * 0.34;
+        const eyeY = y - radius * 0.18;
+        circle(ctx, eyeX, eyeY, radius * 0.27, '#ffffff');
+        circle(ctx, eyeX + lookX * radius * 0.1, eyeY + lookY * radius * 0.1, radius * 0.11, '#0f172a');
     }
 
-    circle(ctx, { x: at.x, y: at.y + radius * 0.3 }, radius * 0.2, hue(gopher.hue, 45, 80));
+    circle(ctx, x, y + radius * 0.3, radius * 0.2, hue(gopher.hue, 45, 80));
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(at.x - radius * 0.09, at.y + radius * 0.42, radius * 0.18, radius * 0.16);
+    ctx.fillRect(x - radius * 0.09, y + radius * 0.42, radius * 0.18, radius * 0.16);
 
     if (gopher.human) {
         ctx.font = '600 13px "Instrument Sans", ui-sans-serif, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(11, 16, 32, 0.85)';
-        ctx.strokeText(gopher.name, at.x, at.y + radius + 16);
+        ctx.strokeText(gopher.name, x, y + radius + 16);
         ctx.fillStyle = gopher.self ? '#facc15' : '#f8fafc';
-        ctx.fillText(gopher.name, at.x, at.y + radius + 16);
+        ctx.fillText(gopher.name, x, y + radius + 16);
     }
 }
 
-function circle(ctx: CanvasRenderingContext2D, at: Point, radius: number, color: string) {
+function circle(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: string) {
     ctx.beginPath();
-    ctx.arc(at.x, at.y, Math.max(radius, 0.5), 0, Math.PI * 2);
+    ctx.arc(x, y, Math.max(radius, 0.5), 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
 }

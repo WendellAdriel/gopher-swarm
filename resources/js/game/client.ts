@@ -13,10 +13,12 @@ interface Handlers {
     onClose(reason: string): void;
 }
 
-const steerEvery = 50;
-
-/** Opens the game socket, joins as `name`, and streams frames and messages to the handlers. */
-export function connect(path: string, name: string, handlers: Handlers): GameClient {
+/**
+ * Opens the game socket, joins as `name`, and streams frames and messages to
+ * the handlers. Steering is sent at most once per server tick.
+ */
+export function connect(path: string, name: string, tickRate: number, handlers: Handlers): GameClient {
+    const steerEvery = 1000 / tickRate;
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const socket = new WebSocket(`${scheme}://${location.host}${path}`);
     socket.binaryType = 'arraybuffer';

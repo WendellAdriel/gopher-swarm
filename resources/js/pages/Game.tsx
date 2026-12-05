@@ -3,10 +3,11 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { connect, type GameClient } from '../game/client';
 import type { Frame, Stats } from '../game/protocol';
-import { drawWorld } from '../game/render';
+import { drawWorld, prepareScene, type Scene, type World } from '../game/render';
 
 interface Props {
     socketPath: string;
+    world: World;
 }
 
 type Phase =
@@ -17,12 +18,14 @@ type Phase =
 
 const nameKey = 'gopher-swarm:name';
 
-export default function Game({ socketPath }: Props) {
+export default function Game({ socketPath, world }: Props) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const client = useRef<GameClient | null>(null);
-    const frames = useRef<{ previous: Frame | null; current: Frame | null }>({ previous: null, current: null });
+    const latest = useRef<Frame | null>(null);
+    const scene = useRef<Scene | null>(null);
     const [name, setName] = useState('');
     const [playing, setPlaying] = useState(false);
+    const [connection, setConnection] = useState(0);
     const [phase, setPhase] = useState<Phase>({ kind: 'joining' });
     const [stats, setStats] = useState<Stats | null>(null);
     const [swarmMessage, setSwarmMessage] = useState('');
@@ -30,13 +33,26 @@ export default function Game({ socketPath }: Props) {
     useEffect(() => setName(localStorage.getItem(nameKey) ?? ''), []);
 
     useEffect(() => {
+        if (playing) {
+            return;
+        }
+        const controller = new AbortController();
+        fetch('/api/stats', { signal: controller.signal })
+            .then((response) => response.json() as Promise<Stats>)
+            .then(setStats)
+            .catch(() => {});
+        return () => controller.abort();
+    }, [playing]);
+
+    useEffect(() => {
         if (!playing) {
             return;
         }
 
-        client.current = connect(socketPath, name, {
+        client.current = connect(socketPath, name, world.tickRate, {
             onFrame(frame) {
-                frames.current = { previous: frames.current.current, current: frame };
+                scene.current = prepareScene(latest.current, frame);
+                latest.current = frame;
             },
             onMessage(message) {
                 switch (message.type) {
@@ -62,7 +78,7 @@ export default function Game({ socketPath }: Props) {
         });
 
         return () => client.current?.close();
-    }, [playing, socketPath, name]);
+    }, [playing, connection, socketPath, name, world.tickRate]);
 
     useEffect(() => {
         const element = canvas.current;
@@ -76,9 +92,8 @@ export default function Game({ socketPath }: Props) {
 
         let frameRequest = 0;
         const draw = (now: number) => {
-            const { previous, current } = frames.current;
-            if (current) {
-                drawWorld(ctx, previous, current, now);
+            if (scene.current) {
+                drawWorld(ctx, world, scene.current, now);
             }
             frameRequest = requestAnimationFrame(draw);
         };
@@ -105,7 +120,7 @@ export default function Game({ socketPath }: Props) {
             element.removeEventListener('pointermove', steer);
             element.removeEventListener('pointerdown', steer);
         };
-    }, [playing]);
+    }, [playing, world]);
 
     useEffect(() => {
         if (!swarmMessage) {
@@ -128,8 +143,12 @@ export default function Game({ socketPath }: Props) {
     };
 
     const rejoin = () => {
-        frames.current = { previous: null, current: null };
-        setPlaying(false);
+        latest.current = null;
+        scene.current = null;
+        setStats(null);
+        setSwarmMessage('');
+        setPhase({ kind: 'joining' });
+        setConnection((count) => count + 1);
     };
 
     return (
@@ -146,7 +165,7 @@ export default function Game({ socketPath }: Props) {
                 {playing && phase.kind !== 'closed' && (
                     <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
                         {swarmMessage && (
-                            <p className="rounded-full bg-slate-900/80 px-3 py-1 text-xs text-sky-200">
+                            <p role="status" className="rounded-full bg-slate-900/80 px-3 py-1 text-xs text-sky-200">
                                 {swarmMessage}
                             </p>
                         )}
@@ -232,7 +251,7 @@ function Meter({ stats }: { stats: Stats | null }) {
     return (
         <aside
             data-meter
-            className="absolute top-4 left-4 w-72 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur"
+            className="pointer-events-none absolute top-4 left-4 w-72 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur"
         >
             <h2 className="mb-2 font-semibold tracking-wide text-[#00ADD8] uppercase">Live meter</h2>
             {stats === null && <p className="text-slate-500">Measuring…</p>}
@@ -251,7 +270,7 @@ function Meter({ stats }: { stats: Stats | null }) {
 
 function Leaderboard({ stats }: { stats: Stats | null }) {
     return (
-        <aside className="absolute top-4 right-4 w-52 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur">
+        <aside className="pointer-events-none absolute top-4 right-4 w-52 rounded-xl border border-slate-700/60 bg-slate-950/75 p-4 text-xs backdrop-blur">
             <h2 className="mb-2 font-semibold tracking-wide text-[#00ADD8] uppercase">Leaderboard</h2>
             <ol className="flex flex-col gap-1">
                 {stats?.leaderboard.map((leader, index) => (
@@ -280,11 +299,22 @@ function Overlay({
 }) {
     return (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60">
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/90 px-8 py-6 text-center">
-                <h2 className="text-2xl font-semibold">{title}</h2>
-                <p className="text-sm text-slate-400">{detail}</p>
+            <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="overlay-title"
+                aria-describedby="overlay-detail"
+                className="flex flex-col items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/90 px-8 py-6 text-center"
+            >
+                <h2 id="overlay-title" className="text-2xl font-semibold">
+                    {title}
+                </h2>
+                <p id="overlay-detail" className="text-sm text-slate-400">
+                    {detail}
+                </p>
                 <button
                     type="button"
+                    autoFocus
                     onClick={onAction}
                     className="rounded-lg bg-[#00ADD8] px-5 py-2 font-semibold text-slate-950 transition hover:bg-sky-300"
                 >
