@@ -269,11 +269,13 @@ func TestBotsStopGrowingAtTheirCap(t *testing.T) {
 func TestBotsLeaveSmallHumansAlone(t *testing.T) {
 	tests := []struct {
 		name      string
+		bot       bool
 		mass      float64
 		wantHunts bool
 	}{
-		{"a newcomer", newcomerMass - 1, false},
-		{"a grown player", newcomerMass, true},
+		{"a newcomer", false, newcomerMass - 1, false},
+		{"a grown player", false, newcomerMass, true},
+		{"a small bot", true, newcomerMass - 1, true},
 	}
 
 	for _, tt := range tests {
@@ -282,9 +284,10 @@ func TestBotsLeaveSmallHumansAlone(t *testing.T) {
 			a.pellets = nil
 			bot := newPlayer(a.nextID.Add(1), "", true)
 			a.players[bot.ID] = bot
-			human := join(t, a)
+			prey := join(t, a)
+			prey.Bot = tt.bot
 			place(bot, 1000, 1000, botMaxMass)
-			place(human, 1100, 1000, tt.mass)
+			place(prey, 1100, 1000, tt.mass)
 			a.index()
 
 			if _, hunts := a.hunt(bot); hunts != tt.wantHunts {
@@ -295,17 +298,61 @@ func TestBotsLeaveSmallHumansAlone(t *testing.T) {
 }
 
 func TestPlayersSpawnAwayFromBiggerGophers(t *testing.T) {
-	a := New(Config{MaxPlayers: 1})
-	a.pellets = nil
-	threat := newPlayer(a.nextID.Add(1), "", true)
-	a.players[threat.ID] = threat
-	place(threat, WorldSize/2, WorldSize/2, botMaxMass)
-	a.index()
+	harmless := []struct {
+		name  string
+		alive bool
+		mass  float64
+	}{
+		{"eaten gophers", false, botMaxMass},
+		{"spawn-sized gophers", true, spawnMass},
+	}
+	entries := []struct {
+		name  string
+		spawn func(t *testing.T, a *Arena) *Player
+	}{
+		{"joining", join},
+		{"respawning", func(t *testing.T, a *Arena) *Player {
+			t.Helper()
 
-	for range 50 {
-		x, y := a.safeSpot()
-		if d := distance(x, y, threat.x, threat.y); d < safeSpawnDistance {
-			t.Fatalf("spawned %v from a bigger gopher, want at least %v", d, safeSpawnDistance)
+			p := join(t, a)
+			p.alive = false
+			a.Respawn(p)
+
+			return p
+		}},
+	}
+
+	for _, h := range harmless {
+		for _, e := range entries {
+			t.Run(h.name+" while "+e.name, func(t *testing.T) {
+				// The harmless gophers cover the whole world, so counting them as
+				// threats would leave no safe spot and spawn players next to the threat.
+				a := New(Config{MaxPlayers: 100})
+				a.pellets = nil
+				for x := 125.0; x < WorldSize; x += 250 {
+					for y := 125.0; y < WorldSize; y += 250 {
+						g := newPlayer(a.nextID.Add(1), "", true)
+						place(g, x, y, h.mass)
+						a.players[g.ID] = g
+					}
+				}
+				threat := newPlayer(a.nextID.Add(1), "", true)
+				place(threat, WorldSize/2, WorldSize/2, botMaxMass)
+				a.players[threat.ID] = threat
+				a.index()
+				// Gophers eaten during a step stay in the grid until the next one.
+				for _, g := range a.players {
+					g.alive = g == threat || h.alive
+				}
+
+				for range 100 {
+					p := e.spawn(t, a)
+					if d := distance(p.x, p.y, threat.x, threat.y); d < safeSpawnDistance {
+						t.Fatalf("spawned %v from a bigger gopher, want at least %v", d, safeSpawnDistance)
+					}
+					a.Leave(p)
+				}
+			})
 		}
 	}
 }
