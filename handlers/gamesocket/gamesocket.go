@@ -15,19 +15,21 @@ func Show(r *web.Request) *web.Response {
 	arena := services.From(r.Context()).Arena
 
 	return web.WrapHandler(http.HandlerFunc(func(w http.ResponseWriter, hr *http.Request) {
-		release, ok := arena.Admit(r.IP())
-		if !ok {
-			http.Error(w, "Too many games from your address", http.StatusTooManyRequests)
-
-			return
-		}
-		defer release()
-
 		conn, err := websocket.Accept(w, hr, nil)
 		if err != nil {
 			return
 		}
 		defer func() { _ = conn.CloseNow() }()
+
+		// Browsers hide a refused handshake's reason, so a refused visitor
+		// is accepted and then told why on close.
+		release, ok := arena.Admit(r.IP())
+		if !ok {
+			_ = conn.Close(websocket.StatusTryAgainLater, "Too many games are open from your network. Close one and try again.")
+
+			return
+		}
+		defer release()
 
 		_ = arena.Serve(hr.Context(), conn)
 	}))(r)

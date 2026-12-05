@@ -19,7 +19,7 @@ func New(env *config.Env, app *laravel.App) Services {
 			Bots:          env.Int("SWARM_BOTS", 300),
 			MaxSwarm:      env.Int("SWARM_MAX_SWARM", 1000),
 			MaxPlayers:    env.Int("SWARM_MAX_PLAYERS", 300),
-			MaxPerAddress: env.Int("SWARM_MAX_PER_IP", 5),
+			MaxPerAddress: env.Int("SWARM_MAX_PER_IP", 20),
 		}),
 	}
 }

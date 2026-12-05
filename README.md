@@ -58,7 +58,7 @@ Then open http://127.0.0.1:8000.
 | `SWARM_BOTS` | `300` | Bots that always roam the arena |
 | `SWARM_MAX_SWARM` | `1000` | Most extra bots visitors may release at once |
 | `SWARM_MAX_PLAYERS` | `300` | Most human players connected at once |
-| `SWARM_MAX_PER_IP` | `5` | Most games one IP address may have open at once |
+| `SWARM_MAX_PER_IP` | `20` | Most games one IP address may have open at once |
 
 ## Checks
 
