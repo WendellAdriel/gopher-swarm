@@ -31,7 +31,7 @@ const (
 	// botMaxMass keeps bots beatable: past it they stop growing, so humans can always outgrow them...
 	botMaxMass        = 150.0
 	safeSpawnDistance = 600.0
-	// newcomerMass is the size below which bots don't chase human players.
+	// newcomerMass gives new players a moment to grow before bots start chasing them...
 	newcomerMass    = 30.0
 	spawnCandidates = 12
 )
