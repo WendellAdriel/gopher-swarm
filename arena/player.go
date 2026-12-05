@@ -142,7 +142,7 @@ func cleanName(name string) string {
 		name = string(runes[:maxNameLength])
 	}
 
-	if name == "" {
+	if name == "" || isOffensive(name) {
 		return "Anonymous gopher"
 	}
 
