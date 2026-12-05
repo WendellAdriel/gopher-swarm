@@ -1,6 +1,7 @@
 package arena
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,11 +54,13 @@ func (a *Arena) Admit(address string) (release func(), ok bool) {
 
 // Serve plays one browser's game over conn until it disconnects. The calling
 // goroutine reads the player's input while a second goroutine, the player's
-// own, sends a frame of its view after every step.
+// own, sends a frame of its view after every step and is the socket's only
+// writer.
 func (a *Arena) Serve(ctx context.Context, conn *websocket.Conn) error {
 	conn.SetReadLimit(maxMessageBytes)
 
-	join, err := readJoin(ctx, conn)
+	var input bytes.Buffer
+	join, err := readJoin(ctx, conn, &input)
 	if err != nil {
 		return err
 	}
@@ -74,17 +77,18 @@ func (a *Arena) Serve(ctx context.Context, conn *websocket.Conn) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	go a.stream(ctx, conn, p)
+	notices := make(chan any, 1)
+	go a.stream(ctx, conn, p, notices)
 
-	return a.listen(ctx, conn, p)
+	return a.listen(conn, p, &input, notices)
 }
 
-func readJoin(ctx context.Context, conn *websocket.Conn) (message, error) {
+func readJoin(ctx context.Context, conn *websocket.Conn, buffer *bytes.Buffer) (message, error) {
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
 
 	var join message
-	if err := readMessage(ctx, conn, &join); err != nil {
+	if err := readMessage(ctx, conn, buffer, &join); err != nil {
 		return join, err
 	}
 	if join.Type != "join" {
@@ -94,13 +98,15 @@ func readJoin(ctx context.Context, conn *websocket.Conn) (message, error) {
 	return join, nil
 }
 
-// listen applies the player's input until the socket closes.
-func (a *Arena) listen(ctx context.Context, conn *websocket.Conn, p *Player) error {
+// listen applies the player's input until the socket closes. Its reads
+// carry no context, because the stream closes the socket when the player
+// leaves, and a cancellable context costs a timer callback on every read.
+func (a *Arena) listen(conn *websocket.Conn, p *Player, buffer *bytes.Buffer, notices chan<- any) error {
 	var swarmedAt time.Time
 
 	for {
 		var input message
-		if err := readMessage(ctx, conn, &input); err != nil {
+		if err := readMessage(context.Background(), conn, buffer, &input); err != nil {
 			return err
 		}
 
@@ -115,8 +121,9 @@ func (a *Arena) listen(ctx context.Context, conn *websocket.Conn, p *Player) err
 			}
 			swarmedAt = time.Now()
 
-			if err := a.writeJSON(ctx, conn, map[string]any{"type": "swarm", "released": a.Swarm()}); err != nil {
-				return err
+			select {
+			case notices <- map[string]any{"type": "swarm", "released": a.Swarm()}:
+			default:
 			}
 		}
 	}
@@ -124,12 +131,17 @@ func (a *Arena) listen(ctx context.Context, conn *websocket.Conn, p *Player) err
 
 // stream is the player's goroutine: on every step it renders the player's
 // view and sends it, and once a second it sends the meter. A slow browser
-// misses frames instead of holding up the tick.
-func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
+// misses frames instead of holding up the tick, and one that stops reading
+// for writeTimeout loses its socket.
+func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player, notices <-chan any) {
 	defer func() { _ = conn.CloseNow() }()
 
+	s := socket{conn: conn, deadline: time.AfterFunc(writeTimeout, func() { _ = conn.CloseNow() })}
+	s.deadline.Stop()
+	defer s.deadline.Stop()
+
 	welcome := map[string]any{"type": "welcome", "id": p.ID, "world": WorldSize, "tickRate": TickRate}
-	if err := a.writeJSON(ctx, conn, welcome); err != nil {
+	if err := a.writeJSON(s, welcome); err != nil {
 		return
 	}
 
@@ -145,8 +157,12 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 			return
 		case <-p.done:
 			return
+		case notice := <-notices:
+			if a.writeJSON(s, notice) != nil {
+				return
+			}
 		case <-statsTicker.C:
-			if stats := a.statsMessage(); stats != nil && a.write(ctx, conn, websocket.MessageText, stats) != nil {
+			if stats := a.statsMessage(); stats != nil && a.write(s, websocket.MessageText, stats) != nil {
 				return
 			}
 		case <-p.wake:
@@ -155,12 +171,12 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 			alive, eatenBy := p.alive, p.eatenBy
 			a.mu.RUnlock()
 
-			if a.write(ctx, conn, websocket.MessageBinary, frame) != nil {
+			if a.write(s, websocket.MessageBinary, frame) != nil {
 				return
 			}
 			a.meter.frames.Add(1)
 
-			if wasAlive && !alive && a.writeJSON(ctx, conn, map[string]any{"type": "eaten", "by": eatenBy}) != nil {
+			if wasAlive && !alive && a.writeJSON(s, map[string]any{"type": "eaten", "by": eatenBy}) != nil {
 				return
 			}
 			wasAlive = alive
@@ -168,36 +184,50 @@ func (a *Arena) stream(ctx context.Context, conn *websocket.Conn, p *Player) {
 	}
 }
 
-func readMessage(ctx context.Context, conn *websocket.Conn, into *message) error {
-	kind, data, err := conn.Read(ctx)
+// socket is the stream's side of a connection: a write that stalls past
+// writeTimeout trips deadline, which closes the connection.
+type socket struct {
+	conn     *websocket.Conn
+	deadline *time.Timer
+}
+
+// readMessage decodes one JSON text message, reading it into buffer so a
+// player's input reuses the same memory.
+func readMessage(ctx context.Context, conn *websocket.Conn, buffer *bytes.Buffer, into *message) error {
+	kind, reader, err := conn.Reader(ctx)
 	if err != nil {
 		return err
 	}
 	if kind != websocket.MessageText {
 		return errors.Join(errBadMessage, conn.Close(websocket.StatusUnsupportedData, "send JSON text messages"))
 	}
-	if err := json.Unmarshal(data, into); err != nil {
+
+	buffer.Reset()
+	if _, err := buffer.ReadFrom(reader); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(buffer.Bytes(), into); err != nil {
 		return errors.Join(errBadMessage, conn.Close(websocket.StatusInvalidFramePayloadData, "send JSON text messages"))
 	}
 
 	return nil
 }
 
-func (a *Arena) writeJSON(ctx context.Context, conn *websocket.Conn, value any) error {
+func (a *Arena) writeJSON(s socket, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Errorf("arena: encode message: %w", err)
 	}
 
-	return a.write(ctx, conn, websocket.MessageText, data)
+	return a.write(s, websocket.MessageText, data)
 }
 
-// write sends one message with a deadline and counts its bytes for the meter.
-func (a *Arena) write(ctx context.Context, conn *websocket.Conn, kind websocket.MessageType, data []byte) error {
-	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
-	defer cancel()
+// write sends one message and counts its bytes for the meter.
+func (a *Arena) write(s socket, kind websocket.MessageType, data []byte) error {
+	s.deadline.Reset(writeTimeout)
+	defer s.deadline.Stop()
 
-	if err := conn.Write(ctx, kind, data); err != nil {
+	if err := s.conn.Write(context.Background(), kind, data); err != nil {
 		return err
 	}
 	a.meter.bytes.Add(int64(len(data)))
