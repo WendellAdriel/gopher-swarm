@@ -7,6 +7,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
+	"go.laravel.com/head"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
@@ -30,6 +31,21 @@ func Options() laravel.Options {
 			})
 		},
 		Views: resources.Views,
+		Head: head.Config{
+			Defaults: head.Head{
+				Description: "An MMO browser arena where every gopher is a goroutine, running in one small Laravel for Go binary.",
+				Canonical:   head.CurrentURL(),
+				Type:        "website",
+				SiteName:    "Gopher Swarm",
+				Images:      []head.Image{{URL: "/og.jpg", Alt: "Gopher Swarm: a dark arena full of colorful gophers", Width: 1200, Height: 630}},
+				TwitterCard: "summary_large_image",
+				ThemeColors: []head.ThemeColor{{Color: "#0b1020"}},
+				Icons: []head.Icon{
+					{Href: "/favicon.ico", Sizes: "48x48"},
+					head.AppleTouchIcon("/apple-touch-icon.png", "180x180"),
+				},
+			},
+		},
 
 		Ticks: []laravel.Tick{
 			{

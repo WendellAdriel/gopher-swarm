@@ -1,4 +1,3 @@
-import { Head } from '@inertiajs/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { connect, type GameClient } from '../game/client';
@@ -152,41 +151,38 @@ export default function Game({ socketPath, world }: Props) {
     };
 
     return (
-        <>
-            <Head title="Gopher Swarm" />
-            <div className="fixed inset-0 overflow-hidden bg-[#0b1020] font-sans text-slate-100 select-none">
-                {playing && <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" />}
+        <div className="fixed inset-0 overflow-hidden bg-[#0b1020] font-sans text-slate-100 select-none">
+            {playing && <canvas ref={canvas} className="absolute inset-0 h-full w-full touch-none" />}
 
-                {!playing && <JoinScreen name={name} onName={setName} onJoin={join} stats={stats} />}
+            {!playing && <JoinScreen name={name} onName={setName} onJoin={join} stats={stats} />}
 
-                {playing && <Meter stats={stats} />}
-                {playing && <Leaderboard stats={stats} />}
+            {playing && <Meter stats={stats} />}
+            {playing && <Leaderboard stats={stats} />}
 
-                {playing && phase.kind !== 'closed' && (
-                    <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
-                        {swarmMessage && (
-                            <p role="status" className="rounded-full bg-slate-900/80 px-3 py-1 text-xs text-sky-200">
-                                {swarmMessage}
-                            </p>
-                        )}
-                        <button
-                            type="button"
-                            onClick={() => client.current?.swarm()}
-                            className="rounded-full bg-[#00ADD8] px-5 py-2 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-300"
-                        >
-                            Release the swarm
-                        </button>
-                    </div>
-                )}
+            {playing && phase.kind !== 'closed' && (
+                <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+                    {swarmMessage && (
+                        <p role="status" className="rounded-full bg-slate-900/80 px-3 py-1 text-xs text-sky-200">
+                            {swarmMessage}
+                        </p>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => client.current?.swarm()}
+                        className="rounded-full bg-[#00ADD8] px-5 py-2 text-sm font-semibold text-slate-950 shadow-lg shadow-sky-500/20 transition hover:bg-sky-300"
+                    >
+                        Release the swarm
+                    </button>
+                </div>
+            )}
 
-                {phase.kind === 'eaten' && (
-                    <Overlay title="You were eaten" detail={`by ${phase.by}`} action="Play again" onAction={respawn} />
-                )}
-                {phase.kind === 'closed' && playing && (
-                    <Overlay title="Disconnected" detail={phase.reason} action="Rejoin" onAction={rejoin} />
-                )}
-            </div>
-        </>
+            {phase.kind === 'eaten' && (
+                <Overlay title="You were eaten" detail={`by ${phase.by}`} action="Play again" onAction={respawn} />
+            )}
+            {phase.kind === 'closed' && playing && (
+                <Overlay title="Disconnected" detail={phase.reason} action="Rejoin" onAction={rejoin} />
+            )}
+        </div>
     );
 }
 
