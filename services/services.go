@@ -5,12 +5,22 @@ import (
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
+
+	"app/arena"
 )
 
-type Services struct{}
+type Services struct {
+	Arena *arena.Arena
+}
 
 func New(env *config.Env, app *laravel.App) Services {
-	return Services{}
+	return Services{
+		Arena: arena.New(arena.Config{
+			Bots:       env.Int("SWARM_BOTS", 300),
+			MaxSwarm:   env.Int("SWARM_MAX_SWARM", 1000),
+			MaxPlayers: env.Int("SWARM_MAX_PLAYERS", 300),
+		}),
+	}
 }
 
 func From(ctx context.Context) *Services {

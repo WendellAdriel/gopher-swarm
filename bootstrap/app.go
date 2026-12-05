@@ -1,12 +1,16 @@
 package bootstrap
 
 import (
+	"context"
+	"time"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/crypt"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	"app/arena"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -27,9 +31,24 @@ func Options() laravel.Options {
 		},
 		Views: resources.Views,
 
+		Ticks: []laravel.Tick{
+			{
+				Name:  "arena-step",
+				Every: time.Second / arena.TickRate,
+				When:  onServer,
+				Run: func(ctx context.Context) error {
+					return services.From(ctx).Arena.Step(ctx)
+				},
+			},
+		},
+
 		Configure: configure,
 		Services:  laravel.BuildServices(services.New),
 	}
+}
+
+func onServer(host laravel.Host) bool {
+	return host.IsServer()
 }
 
 func configure(cfg *config.Config, env *config.Env) {
