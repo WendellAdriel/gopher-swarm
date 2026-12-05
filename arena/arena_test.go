@@ -387,6 +387,11 @@ func TestOffensiveNamesBecomeAnonymous(t *testing.T) {
 		{"Peacock", "Peacock"},
 		{"Scunthorpe", "Scunthorpe"},
 		{"Glass Assassin", "Glass Assassin"},
+		{"Push It", "Push It"},
+		{"Open Island", "Open Island"},
+		{"f u c k", "Anonymous gopher"},
+		{"sh!t", "Anonymous gopher"},
+		{"dicks", "Anonymous gopher"},
 	}
 
 	for _, tt := range tests {

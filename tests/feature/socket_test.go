@@ -2,7 +2,6 @@ package feature_test
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -101,9 +100,14 @@ func TestOneAddressCannotHoldMoreSocketsThanItsShare(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, response, err := websocket.Dial(t.Context(), url, nil)
-	if err == nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("second socket from one address: err = %v, response = %v, want 429", err, response)
+	second, _, err := websocket.Dial(t.Context(), url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = second.CloseNow() }()
+	_, _, err = second.Read(t.Context())
+	if status := websocket.CloseStatus(err); status != websocket.StatusTryAgainLater {
+		t.Fatalf("second socket from one address closed with %v (%v), want StatusTryAgainLater", status, err)
 	}
 
 	if err := first.Close(websocket.StatusNormalClosure, ""); err != nil {
